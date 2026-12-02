@@ -19,6 +19,7 @@ import { evaluate, degree } from "./expr";
 import { icon } from "./icons";
 import { showTexFields, texInline } from "./texfield";
 import { numberBox, showInBox } from "./slidernum";
+import { isParamFormula } from "./params";
 
 /** What the workspace needs from the app around it. */
 export interface PlotHost {
@@ -676,6 +677,11 @@ export class PlotWorkspace {
       if (d.h.y < 0) dp.y.min = Math.min(land(y, d.gy), apart(d.y[1] - d.gy));
       if (d.h.y > 0) dp.y.max = Math.max(land(y, d.gy), apart(d.y[0] + d.gy));
       d.moved = d.moved || dp.x.min !== d.x[0] || dp.x.max !== d.x[1] || dp.y.min !== d.y[0] || dp.y.max !== d.y[1];
+      // Dragged, an end no longer follows a formula it was typed as.
+      if (dp.x.min !== d.x[0]) delete dp.x.minTex;
+      if (dp.x.max !== d.x[1]) delete dp.x.maxTex;
+      if (dp.y.min !== d.y[0]) delete dp.y.minTex;
+      if (dp.y.max !== d.y[1]) delete dp.y.maxTex;
     } else if (d.kind === "shift") {
       const [x, y] = this.gd(sp);
       const dx = land(x - d.start[0], d.gx), dy = land(y - d.start[1], d.gy);
@@ -684,6 +690,8 @@ export class PlotWorkspace {
       dp.y.min = Number((d.y[0] + dy).toPrecision(12));
       dp.y.max = Number((d.y[1] + dy).toPrecision(12));
       d.moved = d.moved || dx !== 0 || dy !== 0;
+      if (dx !== 0) { delete dp.x.minTex; delete dp.x.maxTex; }
+      if (dy !== 0) { delete dp.y.minTex; delete dp.y.maxTex; }
     } else if (d.kind === "size") {
       const whole = (v: number) => Math.max(PLOT.minSize, Math.min(PLOT.maxSize, ev.altKey ? Number(v.toFixed(2)) : Math.round(v)));
       const dx = (sp[0] - d.start[0]) / this.pv.scale, dy = (d.start[1] - sp[1]) / this.pv.scale;
@@ -951,10 +959,10 @@ export class PlotWorkspace {
     // The axis drawn across first, then the one drawn up: x and y swap places in a flipped plot.
     const [across, up] = p.flip ? (["y", "x"] as const) : (["x", "y"] as const);
     html += text("Name of the horizontal axis", `${across}.label`, p[across].label, "", across, "math");
-    html += pair("It runs from", `${across}.min`, `${across}.max`, shownConstant(p[across].min), shownConstant(p[across].max)) +
+    html += pair("It runs from", `${across}.min`, `${across}.max`, p[across].minTex ?? shownConstant(p[across].min), p[across].maxTex ?? shownConstant(p[across].max)) +
       `<small class="under">A number, or a formula in LaTeX or plain, such as \\pi, 2\\pi or \\frac{\\pi}{2}. The dashed frame on the graph is this range: drag its handles to pull it out or in, or its edge to move it.</small>`;
     html += text("Name of the vertical axis", `${up}.label`, p[up].label, "Names are written as TeX math, such as M_h or v\\,[\\mathrm{m/s}]. Leave one empty for none.", up, "math");
-    html += pair("It runs from", `${up}.min`, `${up}.max`, shownConstant(p[up].min), shownConstant(p[up].max));
+    html += pair("It runs from", `${up}.min`, `${up}.max`, p[up].minTex ?? shownConstant(p[up].min), p[up].maxTex ?? shownConstant(p[up].max));
     html += `<div class="btn-row"><button type="button" class="plain" data-pact="fit-y">Fit it to the functions</button>` +
       `<button type="button" class="plain" data-pact="equal" title="The same length on paper for one unit on either axis, so that a circle is round">Same scale on both</button></div>`;
     html += choice("Drawn as", "frame", [["cross", "Arrows", p.frame !== "box"], ["box", "Box", p.frame === "box"]]);
@@ -999,8 +1007,8 @@ export class PlotWorkspace {
     return `<div class="piece">` +
       formula("x(t) =", "xexpr", piece.x ?? "", bad.x, "3cos(t)") +
       formula("y(t) =", "expr", piece.expr, bad.y, "3sin(t)") +
-      `<span class="pair small"><span>t from</span><input data-pf="from" data-i="0" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${shownConstant(piece.from ?? PARAM_RANGE[0])}" aria-label="The parameter starts at">` +
-      `<span>to</span><input data-pf="to" data-i="0" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${shownConstant(piece.to ?? PARAM_RANGE[1])}" aria-label="The parameter ends at"></span>` +
+      `<span class="pair small"><span>t from</span><input data-pf="from" data-i="0" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${esc(piece.fromTex ?? shownConstant(piece.from ?? PARAM_RANGE[0]))}" aria-label="The parameter starts at">` +
+      `<span>to</span><input data-pf="to" data-i="0" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${esc(piece.toTex ?? shownConstant(piece.to ?? PARAM_RANGE[1]))}" aria-label="The parameter ends at"></span>` +
       `<small class="piece-msg${err ? " bad" : ""}">${esc(err ?? "")}</small></div>` +
       `<p class="muted note-block">The parameter is t. Where it starts and ends can be typed with \\pi, as 2\\pi or \\pi/2. Use + - * / ^ and brackets; sin, cos, tan, exp, ln, lg, sqrt, abs and pi are known. For a circle to come out round, press Same scale on both under Axes.</p>`;
   }
@@ -1013,8 +1021,8 @@ export class PlotWorkspace {
       const range = c.pieces.length > 1 || piece.from !== undefined || piece.to !== undefined;
       html += `<div class="piece">` +
         `<input data-pf="expr" data-i="${i}" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" data-tex="formula" class="${err ? "bad" : ""}" value="${esc(piece.expr)}" placeholder="2x + 1, sin(x), -5x^2/2" aria-label="Formula${c.pieces.length > 1 ? ` of piece ${i + 1}` : ""}">` +
-        (range ? `<span class="pair small"><span>from</span><input data-pf="from" data-i="${i}" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${piece.from === undefined ? "" : shownConstant(piece.from)}" placeholder="${shownConstant(p.x.min)}" aria-label="Piece ${i + 1} starts at">` +
-          `<span>to</span><input data-pf="to" data-i="${i}" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${piece.to === undefined ? "" : shownConstant(piece.to)}" placeholder="${shownConstant(p.x.max)}" aria-label="Piece ${i + 1} ends at">` +
+        (range ? `<span class="pair small"><span>from</span><input data-pf="from" data-i="${i}" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${esc(piece.fromTex ?? (piece.from === undefined ? "" : shownConstant(piece.from)))}" placeholder="${shownConstant(p.x.min)}" aria-label="Piece ${i + 1} starts at">` +
+          `<span>to</span><input data-pf="to" data-i="${i}" type="text" spellcheck="false" autocomplete="off" data-tex="formula" value="${esc(piece.toTex ?? (piece.to === undefined ? "" : shownConstant(piece.to)))}" placeholder="${shownConstant(p.x.max)}" aria-label="Piece ${i + 1} ends at">` +
           (c.pieces.length > 1 ? `<button type="button" class="icon-btn" data-pact="del-piece" data-i="${i}" aria-label="Remove piece ${i + 1}" title="Remove this piece">${icon("close", 16)}</button>` : "") + `</span>` : "") +
         `<small class="piece-msg${err ? " bad" : ""}">${esc(err ?? "")}</small></div>`;
     });
@@ -1230,6 +1238,10 @@ export class PlotWorkspace {
       if (!(max > min)) return refuse("An axis runs from a smaller number to a larger one.");
       a.min = min;
       a.max = max;
+      // Typed as a formula of the parameters, the end follows them.
+      const tex = m[2] === "min" ? "minTex" : "maxTex";
+      if (isParamFormula(input.value)) a[tex] = input.value.trim();
+      else delete a[tex];
       done();
       return this.keepFrame();
     }
@@ -1269,6 +1281,8 @@ export class PlotWorkspace {
       const [from, to] = pf === "from" ? [t, piece.to ?? PARAM_RANGE[1]] : [piece.from ?? PARAM_RANGE[0], t];
       if (!(to > from)) return refuse("The parameter runs from a smaller number to a larger one.");
       piece[pf] = t;
+      if (isParamFormula(input.value)) piece[`${pf}Tex`] = input.value.trim();
+      else delete piece[`${pf}Tex`];
       return done();
     }
     if ((pf === "from" || pf === "to") && piece) {
@@ -1277,6 +1291,8 @@ export class PlotWorkspace {
       if (!input.value.trim()) delete piece[pf];
       else if (!Number.isFinite(c)) return refuse("Where a piece starts and ends are numbers, or formulas such as \\pi/2. Leave one empty for the end of the axis.");
       else piece[pf] = c;
+      if (input.value.trim() && isParamFormula(input.value)) piece[`${pf}Tex`] = input.value.trim();
+      else delete piece[`${pf}Tex`];
       return done();
     }
     if (pf === "label") {

@@ -1,0 +1,65 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[digits=3]{mechcalc}
+\sisetup{output-decimal-marker={,}}   % decimal comma, as in Hungarian
+
+% ---- The given data: change a number here and build again.
+\param{a}{2}{\metre}
+\param{b}{3}{\metre}
+\param{F}{10}{\kilo\newton}
+\param{\alpha}{30}{\degree}
+\param{q}{4}{\kilo\newton\per\metre}
+
+\begin{document}
+\section*{Simply supported beam}
+
+Given: \given{a, b, F, \alpha, q}.
+The beam is pinned at $A$, rests on a roller at $B$, carries $F$ at a distance $a$ from $A$
+and a uniform load $q$ over its whole length.
+
+\begin{center}
+  \input{figs/beam}   % drawn in Mech Sketch; mechcalc brings it up to date
+\end{center}
+
+\subsection*{Support reactions}
+The resultant of the distributed load and the length of the beam:
+\begin{calc}
+  L &= a + b = \val{L}[\metre] \\
+  Q &= q L = \val{Q}[\kilo\newton]
+\end{calc}
+
+Equilibrium, as one matrix equation:
+\begin{solve}{A_x [\kilo\newton], A_y [\kilo\newton], B [\kilo\newton]}
+  \begin{bmatrix} 1 & 0 & 0 \\ 0 & 1 & 1 \\ 0 & 0 & L \end{bmatrix}
+  \begin{bmatrix} A_x \\ A_y \\ B \end{bmatrix}
+  =
+  \begin{bmatrix} F\cos\alpha \\ F\sin\alpha + Q \\ F a \sin\alpha + Q \frac{L}{2} \end{bmatrix}
+\end{solve}
+which gives
+\[
+  A_x = \sol{A_x} = \val{A_x}, \qquad
+  A_y = \sol{A_y} = \val{A_y}, \qquad
+  B = \sol{B} = \val{B}.
+\]
+
+\subsection*{Largest bending moment}
+Under the force, from the left:
+\begin{calc}
+  M_F = A_y a - \frac{q a^2}{2} = \val{M_F}[\kilo\newton\metre]
+\end{calc}
+
+Where the shear force is zero right of the force (if it is):
+\begin{pycalc}
+# Plain Python, for what's easier written as code.
+# Every \param and result is here by name.
+x_0 = (A_y - F*sin(alpha)) / q        # shear: A_y - F sin(alpha) - q x = 0
+x_0 = min(max(x_0, a), L)
+M_max = A_y*x_0 - F*sin(alpha)*(x_0 - a) - q*x_0**2/2
+\end{pycalc}
+The shear force is zero at $x_0 = \val{x_0}[\metre]$, where $M_{\max} = \val{M_{\max}}[\kilo\newton\metre]$.
+
+Checking with a different precision: $B = \val[digits=6]{B}[\kilo\newton]$, raw: \rawval{B},
+in a \verb|\qty|: \qty{\rawval{B}}{\kilo\newton}.
+\end{document}

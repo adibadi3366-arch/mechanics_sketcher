@@ -246,6 +246,14 @@ interface DimBase {
   value: number;
   /** TeX shown instead of the number, e.g. "2a". Written without $ signs. */
   label?: string;
+  /**
+   * A formula of the drawing's parameters that drives it, as typed (2a,
+   * a + b, \alpha). Its value is worked out into `value` whenever the
+   * parameters change. An angle's formula is in radians.
+   */
+  expr?: string;
+  /** What a dimension with a formula shows: the formula (unset), its value, or both. */
+  show?: ShowValue;
   /** Still drives the geometry, but is left out of the figure. */
   hidden?: boolean;
   /**
@@ -262,6 +270,8 @@ interface DimBase {
   driven?: true;
 }
 export type DistanceMode = "aligned" | "horizontal" | "vertical";
+/** What a label driven by a parameter shows: its name or formula, its value, or both (F = 10 kN). */
+export type ShowValue = "value" | "both";
 export interface DistanceDim extends DimBase {
   type: "distance";
   a: Id;
@@ -462,6 +472,10 @@ export interface Load {
   angle: number;
   /** Its magnitude: what its length is worked out from. Not negative. */
   value: number;
+  /** A formula of the drawing's parameters that gives `value`, as typed. */
+  valueExpr?: string;
+  /** What its name shows when the magnitude is a parameter's: the name (unset), the value, or both. */
+  show?: ShowValue;
   /** Name as TeX math; empty for none. */
   label: string;
   /** CSS hex colour of the arrow and its name. */
@@ -485,6 +499,10 @@ export interface LineLoad {
   t1: number;
   q1: number;
   q2: number;
+  /** Formulas of the drawing's parameters that give q1 and q2, as typed. */
+  q1Expr?: string;
+  q2Expr?: string;
+  show?: ShowValue;
   /** Which side of the line it is drawn on, seen along the line: 1 left, -1 right. */
   side: 1 | -1;
   /** Which way the arrows point, in radians, for a load that is not square to the line (weight on a slope, say). Unset: square to the line. */
@@ -506,6 +524,9 @@ export interface Moment {
   type: "moment";
   at: Id;
   value: number;
+  /** A formula of the drawing's parameters that gives `value`, as typed. */
+  valueExpr?: string;
+  show?: ShowValue;
   /** Turning clockwise. Unset: counter-clockwise. */
   cw?: boolean;
   /** Where the arc starts, in radians. It runs three quarters of the way round from there. */
@@ -686,6 +707,14 @@ export interface Sketch {
   /** The plots kept with the sketch. */
   plots?: Plot[];
   /**
+   * Named values the drawing's dimensions, loads and plots can be given as
+   * formulas of, by key (a, alpha, A_x). They come from mechcalc's
+   * params.json, or are typed in the Parameters panel.
+   */
+  params?: Record<string, ParamDef>;
+  /** Values shown in labels are written \val{...} in the TikZ export, for documents that use mechcalc. */
+  valMacros?: boolean;
+  /**
    * What one unit of the drawing is worth in the units lengths are dimensioned
    * in. The first length dimension sets it, so it moves nothing: it only says
    * what the line it is on measures. Every later one is measured against it.
@@ -713,6 +742,20 @@ export interface Sketch {
 }
 
 /** One sketch of a drawing, as listed in the strip at the bottom. */
+/** A parameter of the drawing. */
+export interface ParamDef {
+  /** Its name as LaTeX: \alpha, A_x. */
+  tex: string;
+  /** Its value. An angle is in radians. */
+  value: number;
+  /** Its unit as siunitx writes it: \metre, \kilo\newton. */
+  unit?: string;
+  /** An angle, shown in degrees. */
+  angle?: true;
+  /** Worked out by mechcalc, not given: it can't be changed here. */
+  result?: true;
+}
+
 export interface SketchInfo {
   id: Id;
   name: string;
@@ -734,7 +777,12 @@ export interface SketchInfo {
  * curve given by a parameter, `expr` is y(t), `x` is x(t), and it holds from
  * t = `from` to t = `to`.
  */
-export interface PlotPiece { expr: string; from?: number; to?: number; x?: string }
+export interface PlotPiece {
+  expr: string; from?: number; to?: number; x?: string;
+  /** Where it starts and ends, as typed, when that is a formula of the drawing's parameters (a, a + b). */
+  fromTex?: string;
+  toTex?: string;
+}
 export type PlotDash = "dashed" | "dotted";
 /** A function drawn in a plot, in one piece or several, as an internal force diagram is. */
 export interface PlotCurve {
@@ -759,6 +807,9 @@ export interface PlotCurve {
 export interface PlotAxis {
   min: number;
   max: number;
+  /** The ends as typed, when they are formulas of the drawing's parameters. */
+  minTex?: string;
+  maxTex?: string;
   /** Written as TeX math. */
   label: string;
   /** Distance between ticks. Unset: chosen to suit the size of the plot. */
@@ -1313,6 +1364,22 @@ function isPlot(p: Plot): boolean {
     p.curves.every((c) => !!c && typeof c.id === "string" && Array.isArray(c.pieces) && c.pieces.every((x) => !!x && typeof x.expr === "string" && (x.x === undefined || typeof x.x === "string")));
 }
 
+/** The parameters of a file, those of them that have the right shape. */
+function readParams(raw: unknown): { params: Record<string, ParamDef> } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out: Record<string, ParamDef> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, Partial<ParamDef>>)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(k) || !v || typeof v.tex !== "string" || typeof v.value !== "number" || !Number.isFinite(v.value)) continue;
+    out[k] = {
+      tex: v.tex, value: v.value,
+      ...(typeof v.unit === "string" && v.unit ? { unit: v.unit } : {}),
+      ...(v.angle ? { angle: true as const } : {}),
+      ...(v.result ? { result: true as const } : {}),
+    };
+  }
+  return Object.keys(out).length ? { params: out } : null;
+}
+
 export function deserialize(text: string): Sketch {
   const raw = JSON.parse(text) as (Omit<Partial<Sketch>, "version"> & { version: 2 | 3 | 4 }) | SketchV1;
   if (![1, 2, 3, 4].includes(raw.version) || !Array.isArray(raw.entities) || !Array.isArray(raw.constraints)) {
@@ -1351,6 +1418,8 @@ export function deserialize(text: string): Sketch {
     ...(typeof raw.supportScale === "number" && raw.supportScale > 0 ? { supportScale: raw.supportScale } : {}),
     ...(plots.length ? { plots } : {}),
     ...(lengthScale !== undefined ? { lengthScale } : {}),
+    ...(readParams(raw.params) ?? {}),
+    ...(raw.valMacros === true ? { valMacros: true } : {}),
     ...(Array.isArray(raw.sketches) && raw.sketches.length && raw.sketches.every((i) => !!i && typeof i.id === "string" && typeof i.name === "string")
       ? { sketches: raw.sketches, ...(typeof raw.active === "string" ? { active: raw.active } : {}) } : {}),
     ...(raw.circuit !== undefined ? (() => { const c = readCircuit(raw.circuit, (x) => deserialize(JSON.stringify(x))); return c ? { circuit: c } : {}; })() : {}),

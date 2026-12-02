@@ -2,7 +2,7 @@
 // and the panels around the canvas.
 
 import {
-  type Sketch, type Id, type Point, type Line, type Circle, type Arc, type Curve, type Constraint,
+  type Sketch, type ShowValue, type Id, type Point, type Line, type Circle, type Arc, type Curve, type Constraint,
   type ConstraintDraft, type Dimension, type DistanceMode, type Sym, type SupportKind, type LeaderEnd,
   type ArrowEnds, type Datum, type BalloonFrame, HATCH_GAP, PICTURE_OPACITY, type AnyLoad, type LoadKind, type Diagram, type Plot, isLoad, loadKind, geometryExtent,
   type LineElement, type ElementLook, type Entity, type FreeCurve, isFreeCurve, isNamed, arcAngles, newId, controlPoints, addBezier, addSpline,
@@ -31,7 +31,7 @@ import { type TrimPlan, planTrim, applyTrim, strokeHits } from "./trim";
 import { type CopyResult, PATTERN_MAX, mirrorCopy, linearCopy, circularCopy, nextDatumName } from "./pattern";
 import { type FittedFigure, FIGURE_MARGIN, toSvg, toTikz, fitFigure } from "./export";
 import { icon } from "./icons";
-import { showTexFields } from "./texfield";
+import { showTexFields, texInline } from "./texfield";
 import { numberBox, showInBox } from "./slidernum";
 import { packDrawing, svgWithDrawing, texWithDrawing, readOpened, EMPTY_SVG } from "./embed";
 import { type ImportStyle, importSvg } from "./svgimport";
@@ -42,6 +42,8 @@ import { type ReportKind, composeReport } from "./report";
 import { TipBook, welcomeDue, setWelcomeDue, firstInSession, newsDue, setNewsSeen } from "./guide";
 import { type BeamEnds, straightBeam, curvedBeam } from "./beam";
 import { PlotWorkspace } from "./plotwork";
+import { type Params, useParams, isParamFormula, formulaValue, formulaNames, applyParams, paramsFromJson, mergeParams, valueText } from "./params";
+import { keyOf, keyTex } from "./names";
 import { CircuitWorkspace } from "./circuit/workspace";
 import { partFromSketch } from "./circuit/sketchpart";
 import { newCircuit, circuitId } from "./circuit/model";
@@ -452,6 +454,8 @@ export class App {
   private emptyEl = $<HTMLElement>("#empty");
   private dimEditor = $<HTMLInputElement>("#dim-editor");
   private fileInput = $<HTMLInputElement>("#file-input");
+  /** The range each parameter's slider runs over, kept while the value stays in it. */
+  private paramRanges = new Map<string, [number, number]>();
   /** The Plot workspace. It works on the plots of the same sketch, so saving and undo take them along. */
   private plots = new PlotWorkspace(
     { sketch: () => this.sk, commit: () => this.commit(), render: () => this.render(), touch: () => this.touch(), toast: (m) => this.toast(m) },
@@ -701,6 +705,7 @@ export class App {
 
   /** Opens a drawing: its sketches, and the one that was being worked on. */
   private loadDrawing(all: Sketch): void {
+    useParams(all.params);
     this.drawing = splitDrawing(all);
     this.sk = activePart(this.drawing).sk;
   }
@@ -3715,6 +3720,37 @@ export class App {
   private setDimValue(id: Id, text: string): boolean {
     const d = constraint(this.sk, id);
     if (!d || !isDimension(d)) return false;
+    // A formula of the drawing's parameters drives it as the number it comes to, and keeps driving it when they change.
+    if (isParamFormula(text) && !d.measure) {
+      if (d.driven) { this.toast("This dimension is of fixed geometry, so a parameter can't drive it."); return false; }
+      const formula = text.trim();
+      const got = formulaValue(formula) as number;
+      const prev = d.expr, was = d.value;
+      d.expr = formula;
+      delete d.label;
+      const ok = this.setDimNumber(id, String(d.type === "angle" ? got / DEG : got));
+      const now = constraint(this.sk, id);
+      if (!now || !isDimension(now)) return ok;
+      if (!ok) {
+        if (prev) now.expr = prev;
+        else delete now.expr;
+      } else if (Math.abs(now.value - was) < 1e-12 || prev !== formula) this.commit();
+      return ok;
+    }
+    const ok = this.setDimNumber(id, text);
+    const now = constraint(this.sk, id);
+    if (ok && now && isDimension(now) && now.expr) {
+      // A number typed in place of a formula: the parameters no longer drive it.
+      delete now.expr;
+      delete now.show;
+      this.commit();
+    }
+    return ok;
+  }
+
+  private setDimNumber(id: Id, text: string): boolean {
+    const d = constraint(this.sk, id);
+    if (!d || !isDimension(d)) return false;
     let v = parseNumber(text);
     if (!Number.isFinite(v)) {
       this.toast("Type a number, such as 3 or 2,5.");
@@ -3814,7 +3850,7 @@ export class App {
       const d = constraint(this.sk, t.id);
       // A measure has nothing to type. Otherwise the box shows what the figure shows: the label when there is one, else the number.
       if (d && isDimension(d) && d.measure) return null;
-      return d && isDimension(d) ? d.label?.trim() || this.shownValue(d) : null;
+      return d && isDimension(d) ? d.label?.trim() || d.expr?.trim() || this.shownValue(d) : null;
     }
     if (t.kind === "arrow") {
       const e = entity(this.sk, t.id);
@@ -3920,6 +3956,9 @@ export class App {
     if (text === "") {
       // Cleared: a label goes, and the number shows again.
       if (label) { delete d.label; this.commit(); }
+    } else if (isParamFormula(text)) {
+      // A formula of the drawing's parameters drives the geometry and is shown as typed.
+      this.setDimValue(id, text);
     } else if (Number.isFinite(parseNumber(text))) {
       // A number drives the geometry, and replaces a label that was shown instead.
       delete d.label;
@@ -4933,6 +4972,13 @@ export class App {
         const magnitude = s.type === "lineload" ? Math.max(s.q1, s.q2) : s.value;
         const size = magnitude * loadScaleOf(this.sk, kind);
         const plain = (v: number) => formatNumber(Number(v.toPrecision(6)));
+        /** A magnitude: a number, or with parameters in the drawing, a formula of them. */
+        const magnitudeField = (label: string, field: string, value: string, note = "") => {
+          const params = !!this.sk.params && Object.keys(this.sk.params).length > 0;
+          if (!params) return number(label, field, value, note);
+          return `<label class="field"><span>${label}</span><input data-field="${field}" type="text" spellcheck="false" data-tex="formula" value="${esc(value)}">` +
+            `<small>${note ? `${note} ` : ""}A number, or a parameter or formula of them (F, 2q), which it then follows.</small></label>`;
+        };
         const colours = `<div class="field"><span id="colour-label">Colour</span><div class="swatches" role="group" aria-labelledby="colour-label">${LOAD_COLORS.map((c) =>
           `<button type="button" class="swatch" data-color="${c}" aria-pressed="${s.color === c}" aria-label="Colour ${c}" title="${c}" style="background:${c}"></button>`).join("")}` +
           `<label class="swatch custom" title="Another colour"><input data-field="sym-color" type="color" value="${esc(s.color)}" aria-label="Another colour"></label></div></div>`;
@@ -4944,8 +4990,9 @@ export class App {
         html += `<h2>${LOAD_TITLE[s.type]}</h2>`;
         html += text("Name", "sym-label", s.label, "Written as TeX math, such as F_1 or 10\\,\\mathrm{kN}. Leave empty for none. On the drawing, click the name to type it there and drag it to move it.", true);
         if (s.type === "lineload") {
-          html += number("Magnitude at the start", "sym-q1", plain(s.q1));
-          html += number("Magnitude at the end", "sym-q2", plain(s.q2), "The start is the end of the line that was drawn first. Two different values give a trapezium; 0 at one end brings the load to a point.");
+          html += magnitudeField("Magnitude at the start", "sym-q1", s.q1Expr ?? plain(s.q1));
+          html += magnitudeField("Magnitude at the end", "sym-q2", s.q2Expr ?? plain(s.q2), "The start is the end of the line that was drawn first. Two different values give a trapezium; 0 at one end brings the load to a point.");
+          if (s.q1Expr || s.q2Expr) html += this.showChoice("lshow", s.show);
           html += sizeSlider;
           html += slider("Number of arrows", "sym-count", 2, LINE_ARROWS_MAX, 1, s.count, String(s.count));
           html += `<label class="check"><input data-field="sym-shade" type="checkbox"${s.plain ? "" : " checked"}><span>Shade the area under the arrows</span></label>`;
@@ -4956,7 +5003,8 @@ export class App {
           html += number("to (%)", "sym-t1", plain(s.t1 * 100), "Dragging an end of the load along its line sets these too.");
           if (s.angle === undefined) html += `<button type="button" class="plain" data-act="flip">Move to the other side</button>`;
         } else {
-          html += number("Magnitude", "sym-value", plain(s.value), s.type === "load" ? "Sets the length of the arrow." : "Sets the radius of the arc.");
+          html += magnitudeField("Magnitude", "sym-value", s.valueExpr ?? plain(s.value), s.type === "load" ? "Sets the length of the arrow." : "Sets the radius of the arc.");
+          if (s.valueExpr) html += this.showChoice("lshow", s.show);
           html += sizeSlider;
           if (s.type === "load") {
             html += choice("Drawn", "pull", [[`data-pull="0"`, "Arriving at the point", !s.pull], [`data-pull="1"`, "Leaving it", !!s.pull]]);
@@ -5085,7 +5133,11 @@ export class App {
       const d = cons[0];
       html += `<h2>${RELATION_NAMES[d.type]}</h2>`;
       if (d.driven) html += `<p class="muted note-block">Driven: the geometry it measures is fixed, so it shows what that measures and holds nothing. It is in the figure like any other dimension. Typed as the drawing's only length dimension, it sets the scale.</p>`;
-      html += `<label class="field"><span>Value${d.type === "angle" ? " (degrees)" : ""}</span><input data-field="value" type="text" inputmode="decimal" value="${this.shownValue(d)}"></label>`;
+      const params = !!this.sk.params && Object.keys(this.sk.params).length > 0;
+      html += `<label class="field"><span>Value${d.type === "angle" && !d.expr ? " (degrees)" : ""}</span><input data-field="value" type="text"${params ? ` spellcheck="false" data-tex="formula"` : ` inputmode="decimal"`} value="${esc(d.expr ?? this.shownValue(d))}">` +
+        (d.expr ? `<small>Driven by the parameters: ${esc(d.expr)} is ${this.shownValue(d)}${d.type === "angle" ? "°" : ""} now. Type a number to drive it by hand again.</small>`
+          : params ? `<small>A number, or a formula of the parameters (2a, a + b, \\alpha) that keeps driving it when they change.</small>` : "") + `</label>`;
+      if (d.expr) html += this.showChoice("dshow", d.show);
       html += `<label class="field"><span>Label</span><input data-field="label" type="text" spellcheck="false" placeholder="2a, F_1, \\alpha" value="${esc(d.label ?? "")}" data-tex="math"><small>Shown in the figure instead of the number. Written as TeX math; spaces you type are kept. Clicking the number on the drawing edits it in place.</small></label>`;
       if (d.type === "distance") {
         const modes: [DistanceMode, string][] = [["aligned", "Aligned"], ["horizontal", "Horizontal"], ["vertical", "Vertical"]];
@@ -5228,6 +5280,7 @@ export class App {
     } else {
       html += `<h2>Nothing selected</h2>`;
       html += this.sketchStyleFields();
+      html += this.paramsPanel();
       const over = findOverlaps(this.sk);
       const n = over.segments.length + over.rounds.length;
       if (n) html += `<p class="warn">${n === 1 ? "Two curves lie" : `Curves lie in ${n} places`} on top of each other, shown in red. Click there again to step through them and delete the extra one.</p>`;
@@ -5310,7 +5363,9 @@ export class App {
       else if (ds.cmd) this.activate(ds.cmd as Command);
       else if (ds.select) { this.setTool("select"); this.selection = new Set([ds.select]); this.touch(); }
       else if (ds.delete) { remove(this.sk, [ds.delete]); this.pruneSelection(); this.solve(); this.commit(); }
+      else if (ds.paramdel) this.deleteParam(ds.paramdel);
       else if (ds.mode) this.setDimMode(ds.mode as DistanceMode);
+      else if (ds.dshow !== undefined || ds.lshow !== undefined) this.setShow((ds.dshow ?? ds.lshow) as ShowValue | "name", ds.dshow !== undefined);
       else if (ds.kind) this.setSupportKind(ds.kind as SupportKind);
       else if (ds.style) this.setLineStyle(ds.style as LineStyle);
       else if (ds.coil) this.editElements((look) => { if (ds.coil === "1") look.coil = true; else delete look.coil; });
@@ -5533,6 +5588,8 @@ export class App {
       case "new": return this.newSketch();
       case "break-ref": return this.breakLinks([...this.selection]);
       case "open": return this.fileInput.click();
+      case "param-add": return this.addParam();
+      case "param-load": return this.loadParamsFile();
       case "save": return void this.save();
       case "export-svg": return void this.exportFigure("svg");
       case "export-tikz": return void this.exportFigure("tikz");
@@ -6001,9 +6058,204 @@ export class App {
     this.commit();
   }
 
+  /** Buttons for what a label driven by a parameter shows: `kind` is dshow for a dimension, lshow for a load. */
+  private showChoice(kind: "dshow" | "lshow", show: ShowValue | undefined): string {
+    const options: [string, string][] = [["name", kind === "dshow" ? "Formula" : "Name"], ["value", "Value"], ["both", "Both"]];
+    return `<div class="field"><span id="${kind}-label">Its label shows</span><div class="segmented" role="group" aria-labelledby="${kind}-label">${options.map(([v, name]) =>
+      `<button type="button" data-${kind}="${v}" aria-pressed="${(show ?? "name") === v}">${name}</button>`).join("")}</div>` +
+      `<small>${this.sk.valMacros ? "A value that is one parameter is written \\val{…} in TikZ, so LaTeX fills it in from mechcalc." : "The value as the parameters have it now."}</small></div>`;
+  }
+
+  private setShow(show: ShowValue | "name", dim: boolean): void {
+    const apply = (x: { show?: ShowValue }) => { if (show === "name") delete x.show; else x.show = show; };
+    if (dim) {
+      const [id] = this.selection;
+      const d = id ? constraint(this.sk, id) : undefined;
+      if (!d || !isDimension(d)) return;
+      apply(d);
+    } else {
+      const s = this.selectedSymbol();
+      if (!s || !isLoad(s)) return;
+      apply(s);
+    }
+    this.commit();
+  }
+
+  /** Every sketch of the drawing as it is now, in order. */
+  private allSketches(): Sketch[] {
+    return this.drawing.parts.map((p) => (p.info.id === this.drawing.active ? this.sk : p.sk));
+  }
+
+  /** Where a parameter is used, in words, or null where it isn't. */
+  private paramUse(key: string): string | null {
+    for (const sk of this.allSketches()) {
+      for (const c of sk.constraints) if (isDimension(c) && c.expr && formulaNames(c.expr).has(key)) return `the dimension ${c.expr}`;
+      for (const s of sk.symbols) {
+        if (!isLoad(s)) continue;
+        for (const f of s.type === "lineload" ? [s.q1Expr, s.q2Expr] : [s.valueExpr]) if (f && formulaNames(f).has(key)) return `the load ${f}`;
+      }
+    }
+    for (const p of this.sk.plots ?? []) {
+      const texts = [p.x.minTex, p.x.maxTex, p.y.minTex, p.y.maxTex, ...p.curves.flatMap((c) => c.pieces.flatMap((x) => [x.expr, x.x, x.fromTex, x.toTex]))];
+      // A plot formula has x in it: read those with x as the variable.
+      if (texts.some((t) => t && formulaNames(t.replace(/(^|[^A-Za-z\\])[xt](?![A-Za-z_])/g, "$1 1 ")).has(key))) return `the plot "${p.name}"`;
+    }
+    return null;
+  }
+
+  /** Gives the drawing these parameters and brings it up to date; says what went wrong if it can't follow. */
+  private setParams(next: Params, live = false): boolean {
+    const r = applyParams(this.allSketches(), this.solver, next, live ? 4 : 12);
+    if (!r.ok) {
+      if (!live) { this.toast(r.message ?? "The drawing can't follow these values."); this.touch(); }
+      return false;
+    }
+    this.freedomStale = true;
+    if (live) this.render();
+    else this.commit();
+    return true;
+  }
+
+  private paramsPanel(): string {
+    const params = this.sk.params ?? {};
+    const given = Object.entries(params).filter(([, p]) => !p.result);
+    const results = Object.entries(params).filter(([, p]) => p.result);
+    let html = `<h3>Parameters</h3>`;
+    if (!given.length && !results.length) {
+      html += `<p class="muted">Named values, such as a or F, that dimensions, loads and plots can be given as formulas of: dimension a line 2a and it follows a. Load the params.json mechcalc writes, or add them here.</p>`;
+    }
+    for (const [k, p] of given) {
+      const v = p.angle ? p.value / DEG : p.value;
+      // The slider keeps its range while the value stays inside it, so it doesn't jump under the pointer.
+      let range = this.paramRanges.get(k);
+      if (!range || v < range[0] || v > range[1]) {
+        range = p.angle ? [0, 180] : v > 0 ? [0, Number((v * 2).toPrecision(2)) || 1] : v < 0 ? [Number((v * 2).toPrecision(2)), 0] : [0, 1];
+        this.paramRanges.set(k, range);
+      }
+      const [lo, hi] = range;
+      const step = p.angle ? 0.5 : 10 ** (Math.floor(Math.log10(hi - lo)) - 2);
+      html += `<div class="param-row">` +
+        `<input data-field="param-name" data-key="${k}" type="text" spellcheck="false" data-tex="math" value="${esc(p.tex)}" aria-label="Name of ${esc(p.tex)}">` +
+        `<span>=</span><input data-field="param-value" data-key="${k}" type="text" inputmode="decimal" value="${formatNumber(Number(v.toPrecision(8)))}" aria-label="Value of ${esc(p.tex)}${p.angle ? " in degrees" : ""}">` +
+        `<input data-field="param-unit" data-key="${k}" type="text" spellcheck="false" value="${esc(p.angle ? "\\degree" : p.unit ?? "")}" placeholder="unit" aria-label="Unit of ${esc(p.tex)}, as siunitx writes it">` +
+        `<button type="button" class="plain icon-btn" data-paramdel="${k}" title="Delete ${esc(p.tex)}" aria-label="Delete ${esc(p.tex)}">×</button>` +
+        `<input data-field="param-slide" data-key="${k}" type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" aria-label="Slide ${esc(p.tex)}">` +
+        `</div>`;
+    }
+    if (results.length) {
+      html += `<details class="param-results"><summary>Worked out by mechcalc (${results.length})</summary><p class="muted">${results.map(([, p]) =>
+        `${texInline(p.tex) || esc(p.tex)}\u2009=\u2009${valueText(p.angle ? p.value / DEG : p.value)}`).join(", ")}</p>` +
+        `<small>They change when mechcalc works them out again: load its params.json once more.</small></details>`;
+    }
+    html += `<div class="param-buttons"><button type="button" class="plain" data-act="param-add">Add a parameter</button>` +
+      `<button type="button" class="plain" data-act="param-load">Load params.json…</button></div>`;
+    if (given.length || results.length) {
+      html += `<label class="check"><input data-field="val-macros" type="checkbox"${this.sk.valMacros ? " checked" : ""}><span>Write values as \\val{…} in TikZ</span></label>` +
+        `<small class="muted">For documents that use mechcalc: LaTeX then fills in a label that shows a parameter's value, from the document's own values.</small>`;
+    }
+    return html;
+  }
+
+  private onParamField(input: HTMLInputElement, field: string, live: boolean): void {
+    if (field === "val-macros") {
+      for (const sk of this.allSketches()) {
+        if (input.checked) sk.valMacros = true;
+        else delete sk.valMacros;
+      }
+      return this.commit();
+    }
+    const key = input.dataset.key;
+    const params = this.sk.params ?? {};
+    const p = key ? params[key] : undefined;
+    if (!key || !p) return;
+    const next: Params = { ...params };
+    if (field === "param-value" || field === "param-slide") {
+      const v = parseNumber(input.value);
+      if (!Number.isFinite(v)) { this.toast("A parameter's value is a number, such as 2 or 2,5."); return this.touch(); }
+      next[key] = { ...p, value: p.angle ? v * DEG : v };
+      if (field === "param-slide") {
+        const box = input.parentElement?.querySelector<HTMLInputElement>('[data-field="param-value"]');
+        if (box) box.value = formatNumber(Number(v.toPrecision(6)));
+      }
+      const ok = this.setParams(next, live);
+      if (live || !ok) return;
+      return;
+    }
+    if (field === "param-unit") {
+      const unit = input.value.trim();
+      const angle = /^(\\degree|°|deg)$/.test(unit);
+      const def: import("./model").ParamDef = { tex: p.tex, value: p.angle && !angle ? p.value / DEG : !p.angle && angle ? p.value * DEG : p.value };
+      if (angle) def.angle = true;
+      else if (unit) def.unit = unit;
+      next[key] = def;
+      return void this.setParams(next);
+    }
+    if (field === "param-name") {
+      const tex = input.value.trim().replace(/^\$+|\$+$/g, "");
+      const k = keyOf(tex);
+      if (!k) { this.toast("A name is a letter or a Greek letter, with a subscript if wanted: a, F_1, \\alpha, A_x."); return this.touch(); }
+      if (k === key) { next[key] = { ...p, tex }; return void this.setParams(next); }
+      if (params[k]) { this.toast(`There is a parameter ${params[k].tex} already.`); return this.touch(); }
+      const used = this.paramUse(key);
+      if (used) { this.toast(`${p.tex} is used by ${used}, so it keeps its name. Delete that use first, or add a new parameter.`); return this.touch(); }
+      const renamed: Params = {};
+      for (const [kk, pp] of Object.entries(params)) renamed[kk === key ? k : kk] = kk === key ? { ...pp, tex } : pp;
+      return void this.setParams(renamed);
+    }
+  }
+
+  private addParam(): void {
+    const params = this.sk.params ?? {};
+    const free = "abcdhlqrFGMPQ".split("").find((c) => !params[c]) ?? `p_${Object.keys(params).length + 1}`;
+    const key = keyOf(free)!;
+    this.setParams({ ...params, [key]: { tex: free.includes("_") ? keyTex(key) : free, value: 1 } });
+  }
+
+  private deleteParam(key: string): void {
+    const params = this.sk.params ?? {};
+    const p = params[key];
+    if (!p) return;
+    const used = this.paramUse(key);
+    if (used) { this.toast(`${p.tex} is used by ${used}. Type a number there first.`); return; }
+    const next = { ...params };
+    delete next[key];
+    if (!Object.keys(next).length) {
+      for (const sk of this.allSketches()) { delete sk.params; delete sk.valMacros; }
+      useParams(undefined);
+      this.commit();
+      return;
+    }
+    this.setParams(next);
+  }
+
+  /** Brings in the values of a params.json written by mechcalc: new ones are added, the rest change. */
+  private loadParamsFile(): void {
+    const pick = document.createElement("input");
+    pick.type = "file";
+    pick.accept = ".json,application/json";
+    pick.addEventListener("change", async () => {
+      const file = pick.files?.[0];
+      if (!file) return;
+      let loaded: Params;
+      try {
+        loaded = paramsFromJson(await file.text());
+      } catch (err) {
+        return this.toast(err instanceof Error ? err.message : "That file can't be read as a params.json.");
+      }
+      const n = Object.keys(loaded).length;
+      if (!n) return this.toast("That params.json has no values in it.");
+      const first = !this.sk.params || !Object.keys(this.sk.params).length;
+      if (first) for (const sk of this.allSketches()) sk.valMacros = true;
+      if (this.setParams(mergeParams(this.sk.params, loaded))) this.toast(`${n} values from ${file.name}.`);
+      else if (first) for (const sk of this.allSketches()) delete sk.valMacros;
+    });
+    pick.click();
+  }
+
   private onPanelChange(input: HTMLInputElement, live = false): void {
     const field = input.dataset.field;
     if (!field) return;
+    if (field.startsWith("param-") || field === "val-macros") return this.onParamField(input, field, live);
     /** Shows a slider's new value beside it and redraws, without rebuilding the panel under the pointer. */
     const slide = (shown: string) => {
       showInBox(input.parentElement, shown);
@@ -6072,13 +6324,23 @@ export class App {
         const size = ratioValue(v, LOAD_SIZE) * (geometryExtent(this.sk) || 1);
         this.sk.loadScale = { ...this.sk.loadScale, [loadKind(s)]: size / magnitude };
         return slide(this.loadSizeLabel(s));
+      } else if ((s.type === "load" || s.type === "moment" || s.type === "lineload") && (field === "sym-value" || field === "sym-q1" || field === "sym-q2") && isParamFormula(input.value)) {
+        // A formula of the parameters: the magnitude follows them.
+        const got = formulaValue(input.value) as number;
+        if (got < 0) { this.toast(`${input.value.trim()} comes out negative (${valueText(got)}). Turn the load round instead.`); return this.touch(); }
+        const formula = input.value.trim();
+        if (s.type === "lineload") {
+          if (field === "sym-q1") { s.q1 = got; s.q1Expr = formula; } else { s.q2 = got; s.q2Expr = formula; }
+        } else { s.value = got; s.valueExpr = formula; }
       } else if ((s.type === "load" || s.type === "moment") && field === "sym-value") {
         if (!Number.isFinite(v) || v < 0) { this.toast("The magnitude must be a number, zero or more. The direction is set separately."); return this.touch(); }
         s.value = v;
+        delete s.valueExpr;
+        delete s.show;
       } else if (s.type === "lineload" && (field === "sym-q1" || field === "sym-q2")) {
         if (!Number.isFinite(v) || v < 0) { this.toast("A magnitude must be a number, zero or more."); return this.touch(); }
-        if (field === "sym-q1") s.q1 = v;
-        else s.q2 = v;
+        if (field === "sym-q1") { s.q1 = v; delete s.q1Expr; } else { s.q2 = v; delete s.q2Expr; }
+        if (!s.q1Expr && !s.q2Expr) delete s.show;
       } else if (s.type === "trace" && field === "sym-plot") {
         // Another plot, as large as the one before it.
         const reachOf = (id: Id) => { const p = this.sk.plots?.find((x) => x.id === id); return p ? traceReach(p) : 0; };

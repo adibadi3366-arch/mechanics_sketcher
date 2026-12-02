@@ -1,0 +1,9 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+# Written by mechcalc and LaTeX when the example is built
+examples/**/*.calc.tex
+examples/**/*.params.json
+examples/**/mechcalc.sty
+examples/**/*.pdf

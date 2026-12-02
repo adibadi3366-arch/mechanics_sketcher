@@ -13,7 +13,7 @@ const WASM = fileURLToPath(
  * Serves the solver's .wasm as a base64 string, so it can live inside the JS
  * bundle and be handed to the solver directly (see src/solver-web.ts).
  */
-function planegcsWasm(): Plugin {
+export function planegcsWasm(): Plugin {
   const id = "virtual:planegcs-wasm";
   return {
     name: "planegcs-wasm",

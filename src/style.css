@@ -677,6 +677,14 @@ ul.news code { font-size: 12.5px; padding: 0 3px; border-radius: 3px; background
 .piece-msg.bad { color: var(--bad); }
 .piece-msg:empty { display: none; }
 .pair { display: flex; align-items: center; gap: 7px; }
+/* The Parameters panel: name = value unit ×, with a slider under them. */
+.param-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr) minmax(0, 1.2fr) auto; gap: 4px 6px; align-items: center; margin: 6px 0 10px; }
+.param-row input[type="text"] { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.param-row input[type="range"] { grid-column: 1 / -1; width: 100%; }
+.param-row .icon-btn { min-width: 28px; padding: 0; }
+.param-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.param-results { margin: 4px 0 8px; }
+.param-results p { margin: 4px 0; line-height: 1.9; }
 .pair input { flex: 1 1 0; width: 0; font-variant-numeric: tabular-nums; }
 .pair > span { flex: none; color: var(--ink-2); font-size: 13px; }
 .pair.small input { height: 28px; }

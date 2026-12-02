@@ -19,6 +19,7 @@ import {
 import { texEngine } from "./tex";
 import { baseline, diagramShape, traceShape } from "./diagram";
 import { PLOT, PLOT_DASH } from "./plotmath";
+import { valueLabel } from "./params";
 
 /** Sizes of annotations in annotation mm: what they measure on paper at a dimension size of 100%. 1 pt = 0.3515 mm. */
 export const PAPER = {
@@ -152,6 +153,8 @@ export interface TextPrim extends Base {
   k: "text"; at: V; tex: string; anchor: Anchor; rot?: number;
   /** Plain LaTeX to put in the TikZ picture in place of the math in `tex`: a note's text, set as text. */
   latex?: string;
+  /** Math to put in the TikZ picture in place of `tex`: a parameter's value as \val{...}, for LaTeX to fill in. */
+  texOut?: string;
   /** How many lines the text has, when more than one. */
   lines?: number;
   /** Font size as the em in paper mm, where it is not the standard 10 pt. */
@@ -502,6 +505,18 @@ export function dimensionPrims(sk: Sketch, given: Dimension, mm: number): Prim[]
     : d.type === "angle" ? anglePrims(sk, d, mm)
     : radiusPrims(sk, d, mm);
   if (d.hidden) prims.forEach((p) => { p.ghost = true; });
+  // Driven by a formula of the parameters: its label shows the formula, its value, or both.
+  if (!given.measure && !given.driven && given.expr?.trim()) {
+    const name = given.label?.trim() ? labelTex(given.label) : given.expr.trim();
+    const shown = given.show
+      ? valueLabel(sk, name, given.expr, given.show, { angle: d.type === "angle", bare: true, prefix: d.type === "radius" && given.show === "value" ? "R" : "" })
+      : { tex: name };
+    for (const p of prims) {
+      if (p.k !== "text") continue;
+      p.tex = shown.tex;
+      if (shown.texOut) p.texOut = shown.texOut;
+    }
+  }
   if (given.measure) {
     for (const p of prims) {
       p.ink = MEASURE_INK;
@@ -1000,6 +1015,22 @@ export function momentArc(sk: Sketch, s: Moment, mm: number): { c: V; r: number;
 }
 
 /** Where the name of a load goes, in paper mm, and which side of it sits there. */
+/** The formula of the parameters a load's magnitude comes from, if it has one: for a distributed load, that of its larger end. */
+export function loadFormula(s: AnyLoad): string | undefined {
+  if (s.type !== "lineload") return s.valueExpr?.trim() || undefined;
+  const a = s.q1Expr?.trim(), b = s.q2Expr?.trim();
+  if (!a || !b) return a || b || undefined;
+  return s.q2 > s.q1 ? b : a;
+}
+
+/** What a load's name shows: the name as typed, or, with its magnitude given by a parameter, that value or both. Null for nothing. */
+export function loadText(sk: Sketch, s: AnyLoad): { tex: string; texOut?: string } | null {
+  const formula = loadFormula(s);
+  const name = s.label.trim() ? labelTex(s.label) : formula ?? "";
+  if (formula && s.show) return valueLabel(sk, name, formula, name ? s.show : "value");
+  return name && s.label.trim() ? { tex: name } : null;
+}
+
 export function loadLabel(sk: Sketch, s: AnyLoad, mm: number): { at: V; anchor: Anchor } | null {
   let at: V, out: V;
   if (s.type === "load") {
@@ -1144,8 +1175,9 @@ function loadPrims(sk: Sketch, s: AnyLoad, mm: number): Prim[] {
     }
     out.push({ ...base, k: "line", a: f.e0, b: f.e1, stroke: "symbol", part: "envelope" });
   }
-  const label = s.label.trim() ? loadLabel(sk, s, mm) : null;
-  if (label) out.push({ ...base, k: "text", at: label.at, tex: labelTex(s.label), anchor: label.anchor, part: "label" });
+  const shown = loadText(sk, s);
+  const label = shown ? loadLabel(sk, s, mm) : null;
+  if (label && shown) out.push({ ...base, k: "text", at: label.at, tex: shown.tex, ...(shown.texOut ? { texOut: shown.texOut } : {}), anchor: label.anchor, part: "label" });
   return out;
 }
 

@@ -247,6 +247,20 @@ The site's address now opens a home page; the app itself is at `app/`.
 
 ## In the beta (not released yet)
 
+### Parameters, and mechcalc
+
+Named values, such as a, F or \alpha, that dimensions, loads and plots can be given as formulas of. Change a value and the drawing follows. With **mechcalc**, a small Python tool, the same values drive a LaTeX homework: its equations are solved, and its figures are brought up to date on every build. The plan is in `docs/parametric-plan.md`; mechcalc is in `mechcalc/`.
+
+- **Parameters panel** (nothing selected): name, value and unit for each parameter, with a slider that re-solves the drawing as it moves. **Add a parameter**, or **Load params.json…** from mechcalc; the results mechcalc worked out are listed too, and can be used like the rest.
+- **Dimensions take formulas:** type `a`, `2a`, `a + b` or `\frac{L}{2}` as a dimension's value, in its box on the drawing or in the side panel. It drives the dimension, and keeps driving it when the parameters change. A word that isn't a parameter is still a label, as before.
+- **Loads take formulas:** a force's or a moment's magnitude, and either end of a distributed load, can be a parameter or a formula of them.
+- **What a label shows:** a dimension or load driven by a parameter shows its formula or name, its value, or both (F = 10 kN). The value comes with the parameter's unit.
+- **Plots:** their formulas can use the parameters by name (`A_y x - q x^2/2`), and the ends of their pieces and axes can be formulas (`a`, `a + b`), so an internal force diagram follows the solution.
+- **When the values change:** the drawing moves to its new shape in small steps, so it doesn't flip. The first length dimension keeps its drawn length; the largest load of each kind keeps its size; an attached diagram keeps the height of its peak. When no shape fits, nothing changes, and a message says which dimension can't follow.
+- **`\val{…}` in TikZ:** with *Write values as \val{…} in TikZ* on (it is, once a params.json is loaded), a label that shows one parameter's value is written `\val{F}` in the TikZ export. LaTeX then fills it in from the document's own values, formatted as the rest of the document (decimal comma included), without the figure being exported again.
+- **mechcalc:** `\param{a}{2}{\metre}` lines, `calc` and `solve` blocks (equations or a matrix equation, written in LaTeX as they are printed), `pycalc` for plain Python, and `\val`, `\sol`, `\given` in the text. A `.latexmkrc` runs it before LaTeX.
+- **Command line (optional):** `mech-sketch update figure.tex --params homework.params.json` re-solves a figure with new values and writes it again. mechcalc runs it on every Mech Sketch figure the document brings in, when Node is installed; without Node, figures keep their geometry and their `\val` labels still follow.
+
 ### Wiring guides and circuit diagrams (`beta/circuit/`)
 
 A page of its own for showing how a drone, or any electronics project, is wired up, in the style of an assembly manual: boards as simplified vector drawings, a coloured tag with the name of every pin, and the wires between two ports in bundles. The same page draws circuit diagrams with European (IEC) symbols and logic diagrams. It is the same app, opened on its **Wiring** workspace; the sketcher is used to draw parts. Its guide is kept apart from the sketcher's drawing.

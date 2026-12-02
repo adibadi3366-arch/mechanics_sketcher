@@ -6,6 +6,7 @@
 import { type Plot, type PlotCurve, type PlotPiece } from "./model";
 import { type Expr, ExprError, parseExpr, evaluate, degree } from "./expr";
 import { type V } from "./geom";
+import { paramKeysVersion } from "./paramenv";
 
 /** Sizes of what a plot is drawn with, in mm on paper, and the colours of its grid. */
 export const PLOT = {
@@ -29,9 +30,15 @@ export const PLOT_COLORS = ["#d32f2f", "#1565c0", "#2e7d32", "#ef6c00", "#6a1b9a
 // ---- reading the formulas -------------------------------------------------------
 
 const parsed = new Map<string, Expr | string>();
+/** The parameters there were when the formulas in `parsed` were read: a name can mean something else now. */
+let parsedFor = paramKeysVersion();
 
 /** A typed formula as a tree, or what is wrong with it. Each formula is read once. */
 export function readFormula(src: string): Expr | string {
+  if (parsedFor !== paramKeysVersion()) {
+    parsed.clear();
+    parsedFor = paramKeysVersion();
+  }
   let got = parsed.get(src);
   if (got === undefined) {
     try {

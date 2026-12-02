@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mechcalc"
+version = "0.1.0"
+description = "Works out the values of a LaTeX homework from its \\param lines and equations, and keeps its Mech Sketch figures up to date"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "sympy>=1.12",
+  "numpy>=1.24",
+  "latex2sympy2_extended>=1.0",
+]
+
+[project.scripts]
+mechcalc = "mechcalc.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mechcalc = ["mechcalc.sty", "mech-sketch-cli.mjs"]

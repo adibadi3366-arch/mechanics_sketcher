@@ -1,7 +1,12 @@
 // Functions of one variable, as they are typed: 2x + 1, sin(x), -q x^2 / 2.
+// The drawing's parameters can be used by name (q, F_{AB}, \alpha): their
+// values are looked up when the formula is worked out.
 // A typed function is read into a tree once; the tree is worked out for a
 // value of x to draw it, and written out again in the notation pgfplots
 // reads. Nothing typed is ever run as code.
+
+import { paramKeys, paramValue } from "./paramenv";
+import { markNames } from "./names";
 
 export type Expr =
   | { k: "num"; v: number }
@@ -9,7 +14,9 @@ export type Expr =
   | { k: "const"; name: "pi" | "e" }
   | { k: "neg"; a: Expr }
   | { k: "bin"; op: "+" | "-" | "*" | "/" | "^"; a: Expr; b: Expr }
-  | { k: "call"; fn: string; args: Expr[] };
+  | { k: "call"; fn: string; args: Expr[] }
+  /** A parameter of the drawing, by its key. */
+  | { k: "name"; key: string };
 
 /** What is wrong with a typed function, in words for whoever typed it. */
 export class ExprError extends Error {}
@@ -45,6 +52,7 @@ export const FUNCTION_NAMES = Object.keys(FUNCTIONS);
 
 type Token =
   | { t: "num"; v: number }
+  | { t: "param"; key: string }
   | { t: "name"; v: string }
   | { t: "op"; v: "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," };
 
@@ -121,8 +129,20 @@ export function fromTex(src: string): string {
   return out;
 }
 
-function tokens(src: string): Token[] {
+/** The words that are functions or constants, which a parameter's name never takes the place of. */
+const WORDS = new Set([...Object.keys(FUNCTIONS), ...Object.keys(ALIASES), "pi", "frac", "dfrac", "tfrac", "sqrt", "cdot", "times", "left", "right"]);
+
+function tokens(src: string, variable = true): Token[] {
   const out: Token[] = [];
+  // The parameters' names are marked #0, #1, … before anything else reads the formula.
+  let named: string[] = [];
+  const known = paramKeys();
+  if (known.size) {
+    const names = variable ? new Set([...known].filter((k) => !VARIABLES.has(k))) : known;
+    const m = markNames(src, names, WORDS);
+    src = m.text;
+    named = m.keys;
+  }
   /** For each open bracket, whether it holds the arguments of a function that takes several. */
   const lists: boolean[] = [];
   // Signs a keyboard or a pasted formula may bring in place of the plain ones, and LaTeX.
@@ -130,6 +150,13 @@ function tokens(src: string): Token[] {
   for (let i = 0; i < s.length;) {
     const ch = s[i];
     if (/\s/.test(ch)) { i++; continue; }
+    if (ch === "#") {
+      const m = /^#(\d+)/.exec(s.slice(i));
+      if (!m) throw new ExprError(`"#" is not something a function is written with.`);
+      out.push({ t: "param", key: named[Number(m[1])] });
+      i += m[0].length;
+      continue;
+    }
     if (/[0-9.]/.test(ch)) {
       // A number, with a point or a comma before its decimals. Inside min(…) and max(…) a comma parts the arguments instead.
       const decimal = lists[lists.length - 1] ? "\\." : "[.,]";
@@ -177,18 +204,19 @@ function tokens(src: string): Token[] {
 }
 
 /** Reads a typed function. Throws an ExprError that says what is wrong with it. */
-export function parseExpr(src: string): Expr {
-  const toks = tokens(src);
+export function parseExpr(src: string, variable = true): Expr {
+  const toks = tokens(src, variable);
   if (!toks.length) throw new ExprError("Type a function of x, such as 2x + 1 or sin(x).");
   let i = 0;
   const peek = () => toks[i];
   const isOp = (v: string) => { const t = toks[i]; return t?.t === "op" && t.v === v; };
-  const shown = (t: Token | undefined) => (t ? `"${t.v}"` : "the end");
+  const shown = (t: Token | undefined) => (t ? `"${t.t === "param" ? t.key : t.v}"` : "the end");
 
   const primary = (): Expr => {
     const t = toks[i++];
     if (!t) throw new ExprError("Something is missing at the end.");
     if (t.t === "num") return { k: "num", v: t.v };
+    if (t.t === "param") return { k: "name", key: t.key };
     if (t.t === "op" && t.v === "(") {
       const inner = sum();
       if (!isOp(")")) throw new ExprError("A closing bracket is missing.");
@@ -197,10 +225,17 @@ export function parseExpr(src: string): Expr {
     }
     if (t.t === "name") {
       const name = ALIASES[t.v] ?? t.v;
-      if (VARIABLES.has(name)) return { k: "var" };
+      if (VARIABLES.has(name)) {
+        if (!variable) throw new ExprError(`"${t.v}" is not a parameter of this drawing.`);
+        return { k: "var" };
+      }
       if (name === "pi" || name === "e") return { k: "const", name };
       const fn = FUNCTIONS[name];
-      if (!fn) throw new ExprError(`"${t.v}" is not a name this knows. The variable is x; numbers are typed out.`);
+      if (!fn) {
+        throw new ExprError(variable
+          ? `"${t.v}" is not a name this knows. The variable is x; numbers are typed out, or named as a parameter of the drawing.`
+          : `"${t.v}" is not a parameter of this drawing.`);
+      }
       if (!isOp("(")) throw new ExprError(`${t.v} needs brackets: ${t.v}(x).`);
       i++;
       const args: Expr[] = [];
@@ -234,7 +269,7 @@ export function parseExpr(src: string): Expr {
       if (isOp("*") || isOp("/")) {
         i++;
         left = { k: "bin", op: (t as { v: "*" | "/" }).v, a: left, b: unary() };
-      } else if (t && (t.t === "num" || t.t === "name" || (t.t === "op" && t.v === "("))) {
+      } else if (t && (t.t === "num" || t.t === "name" || t.t === "param" || (t.t === "op" && t.v === "("))) {
         // Written side by side: 2x, 3(x + 1), x sin(x).
         left = { k: "bin", op: "*", a: left, b: power() };
       } else return left;
@@ -259,6 +294,7 @@ export function evaluate(e: Expr, x: number): number {
   switch (e.k) {
     case "num": return e.v;
     case "var": return x;
+    case "name": return paramValue(e.key);
     case "const": return e.name === "pi" ? Math.PI : Math.E;
     case "neg": return -evaluate(e.a, x);
     case "call": return FUNCTIONS[e.fn].f(...e.args.map((a) => evaluate(a, x)));
@@ -272,7 +308,7 @@ export function evaluate(e: Expr, x: number): number {
 /** The highest power of x in it, when it is a polynomial; Infinity when it is not. */
 export function degree(e: Expr): number {
   switch (e.k) {
-    case "num": case "const": return 0;
+    case "num": case "const": case "name": return 0;
     case "var": return 1;
     case "neg": return degree(e.a);
     case "call": return e.args.every((a) => degree(a) === 0) ? 0 : Infinity;
@@ -304,10 +340,12 @@ export function pgfNumber(v: number): string {
 export function toPgf(e: Expr): string {
   const atom = (x: Expr): string => {
     const s = toPgf(x);
-    return x.k === "var" || x.k === "const" || x.k === "call" || (x.k === "num" && x.v >= 0) ? s : `(${s})`;
+    return x.k === "var" || x.k === "const" || x.k === "call" || (x.k === "num" && x.v >= 0) || (x.k === "name" && !s.startsWith("-")) ? s : `(${s})`;
   };
   switch (e.k) {
     case "num": return pgfNumber(e.v);
+    // pgfplots knows nothing of the drawing's parameters: their values go in.
+    case "name": return pgfNumber(paramValue(e.key));
     case "var": return "x";
     case "const": return e.name;
     case "neg": return `-${atom(e.a)}`;

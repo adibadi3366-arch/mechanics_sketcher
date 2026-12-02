@@ -354,7 +354,7 @@ export function tikzParts(prims: Prim[], k = 1): { styles: string[]; lines: stri
         (p.size !== undefined && Math.abs(p.size - PAPER.em) > 1e-6 ? `, font=\\fontsize{${num(p.size / PT_MM, 2)}}{${num((p.size / PT_MM) * 1.2, 2)}}\\selectfont` : "");
       if (p.anchor !== "c") needLabel = true;
       // A note is text with math in it, a label is math; LaTeX takes accented letters in text only.
-      const body = p.latex !== undefined ? latexAccents(p.latex, "text") : `$${latexAccents(p.tex, "math")}$`;
+      const body = p.latex !== undefined ? latexAccents(p.latex, "text") : `$${latexAccents(p.texOut ?? p.tex, "math")}$`;
       lines.push(`  \\node[${where}] at ${co(p.at)} {${body}};`);
     } else if (p.k === "line") {
       noteTip(p);

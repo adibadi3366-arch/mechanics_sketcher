@@ -1,0 +1,216 @@
+% mechcalc.sty: values worked out by mechcalc (python -m mechcalc yourfile.tex).
+% mechcalc copies this file next to your document and keeps it up to date.
+% If you change it, take this line out, or it will be put back as it was.
+\NeedsTeXFormat{LaTeX2e}[2022-06-01]
+\ProvidesExplPackage{mechcalc}{2026-12-02}{0.1.0}{Values worked out by mechcalc}
+\RequirePackage{amsmath}
+\RequirePackage{siunitx}
+\RequirePackage{verbatim}
+
+% ---------------------------------------------------------------- options
+\int_new:N  \l__mechcalc_digits_int
+\int_new:N  \l__mechcalc_places_int
+\bool_new:N \l__mechcalc_deg_bool
+\bool_new:N \l__mechcalc_exact_bool
+\bool_new:N \l__mechcalc_bare_bool
+\bool_new:N \l__mechcalc_hide_bool
+\bool_new:N \l__mechcalc_rounding_bool
+\tl_new:N   \l__mechcalc_num_tl
+\tl_new:N   \l__mechcalc_unit_tl
+\tl_new:N   \l__mechcalc_flag_tl
+\tl_new:N   \l__mechcalc_opts_tl
+\seq_new:N  \l__mechcalc_given_seq
+
+\msg_new:nnn { mechcalc } { unknown-key } { Unknown~option~'#1'. }
+\msg_new:nnn { mechcalc } { missing }
+  { No~value~for~'#1'~yet.~Run~mechcalc~(python~-m~mechcalc~\c_sys_jobname_str.tex). }
+\msg_new:nnn { mechcalc } { no-calc }
+  { No~\c_sys_jobname_str.calc.tex~yet.~Run~mechcalc~(python~-m~mechcalc~\c_sys_jobname_str.tex). }
+
+\keys_define:nn { mechcalc }
+  {
+    digits .code:n =
+      {
+        \int_set:Nn \l__mechcalc_digits_int {#1}
+        \int_set:Nn \l__mechcalc_places_int { -1 }
+        \bool_set_true:N \l__mechcalc_rounding_bool
+      },
+    digits .initial:n = 3,
+    places .code:n =
+      {
+        \int_set:Nn \l__mechcalc_places_int {#1}
+        \bool_set_true:N \l__mechcalc_rounding_bool
+      },
+    deg    .bool_set:N = \l__mechcalc_deg_bool,
+    deg    .default:n  = true,
+    exact  .bool_set:N = \l__mechcalc_exact_bool,
+    exact  .default:n  = true,
+    bare   .bool_set:N = \l__mechcalc_bare_bool,
+    bare   .default:n  = true,
+    hide   .bool_set:N = \l__mechcalc_hide_bool,
+    hide   .default:n  = true,
+    % Read by mechcalc, nothing to do here.
+    start  .code:n = { },
+    nosol  .code:n = { },
+    unknown .code:n = { \msg_error:nnx { mechcalc } { unknown-key } { \l_keys_key_str } },
+  }
+\ProcessKeyOptions [ mechcalc ]
+
+% ---------------------------------------------------------------- storage
+% A name is looked up by what was written, without backslashes, braces and
+% spaces: \val{A_{x}} and \val{A_x} are the same, \val{\alpha} is alpha.
+\cs_new:Npn \__mechcalc_key:n #1
+  { \str_map_function:nN {#1} \__mechcalc_keep:n }
+\cs_new:Npn \__mechcalc_keep:n #1
+  {
+    \str_case_e:nnF {#1}
+      { { \c_backslash_str } { } { \c_left_brace_str } { } { \c_right_brace_str } { } { ~ } { } }
+      {#1}
+  }
+\cs_new:Npn \__mechcalc_cs:nn #1#2 { g__mechcalc_ #1 _ \__mechcalc_key:n {#2} _tl }
+
+\cs_new_protected:Npn \__mechcalc_gset:nnn #1#2#3
+  {
+    \tl_if_exist:cF { \__mechcalc_cs:nn {#1} {#2} }
+      { \tl_new:c { \__mechcalc_cs:nn {#1} {#2} } }
+    \tl_gset:cn { \__mechcalc_cs:nn {#1} {#2} } {#3}
+  }
+
+% \mechcalcset{name}{number}{unit}{flags}: written by mechcalc into <job>.calc.tex.
+\NewDocumentCommand \mechcalcset { m m m m }
+  {
+    \__mechcalc_gset:nnn { val }  {#1} {#2}
+    \__mechcalc_gset:nnn { unit } {#1} {#3}
+    \__mechcalc_gset:nnn { flag } {#1} {#4}
+  }
+% \mechcalcsol{name}{LaTeX of the symbolic solution}
+\NewDocumentCommand \mechcalcsol { m +m }
+  { \__mechcalc_gset:nnn { sol } {#1} {#2} }
+
+\cs_new_protected:Npn \__mechcalc_missing:n #1
+  {
+    \textbf { ?? }
+    \msg_warning:nnn { mechcalc } { missing } {#1}
+  }
+
+% ---------------------------------------------------------------- the commands
+% \param{name}{value}{unit}: a given value. mechcalc reads it from the .tex;
+% a plain number also works here at once, before mechcalc has run.
+\NewDocumentCommand \param { m m m }
+  {
+    \tl_if_exist:cF { \__mechcalc_cs:nn { val } {#1} }
+      {
+        \regex_match:nnT { \A \s* [\-\+]? \d+ ([\.\,]\d*)? ([eE][\-\+]?\d+)? \s* \Z } {#2}
+          {
+            \tl_if_eq:nnTF {#3} { \degree }
+              { \mechcalcset {#1} {#2} {#3} { given, deg } }
+              { \mechcalcset {#1} {#2} {#3} { given } }
+          }
+      }
+    \ignorespaces
+  }
+
+% \rawval{name}: the bare number, expandable, for \qty{\rawval{B}}{...} or pgfmath.
+\cs_new:Npn \rawval #1
+  {
+    \tl_if_exist:cTF { \__mechcalc_cs:nn { val } {#1} }
+      { \tl_use:c { \__mechcalc_cs:nn { val } {#1} } }
+      { 0 }
+  }
+
+% \val[options]{name}[unit]: the number, rounded, through siunitx.
+\NewDocumentCommand \val { O{} m !o }
+  {
+    \group_begin:
+      \bool_set_false:N \l__mechcalc_rounding_bool
+      \keys_set:nn { mechcalc } {#1}
+      \tl_if_exist:cTF { \__mechcalc_cs:nn { val } {#2} }
+        { \__mechcalc_val:nn {#2} {#3} }
+        { \__mechcalc_missing:n {#2} }
+    \group_end:
+  }
+\cs_new_protected:Npn \__mechcalc_val:nn #1#2
+  {
+    \tl_set_eq:Nc \l__mechcalc_num_tl  { \__mechcalc_cs:nn { val }  {#1} }
+    \tl_set_eq:Nc \l__mechcalc_unit_tl { \__mechcalc_cs:nn { unit } {#1} }
+    \tl_set_eq:Nc \l__mechcalc_flag_tl { \__mechcalc_cs:nn { flag } {#1} }
+    % deg: a value in radians printed in degrees. One declared in degrees is in degrees already.
+    \bool_if:NT \l__mechcalc_deg_bool
+      {
+        \exp_args:NV \clist_if_in:nnF \l__mechcalc_flag_tl { deg }
+          {
+            \tl_set:Nx \l__mechcalc_num_tl { \fp_eval:n { ( \l__mechcalc_num_tl ) * 180 / pi } }
+            \tl_set:Nn \l__mechcalc_unit_tl { \degree }
+          }
+      }
+    \IfValueT {#2} { \tl_set:Nn \l__mechcalc_unit_tl {#2} }
+    \bool_if:NT \l__mechcalc_bare_bool { \tl_clear:N \l__mechcalc_unit_tl }
+    % Given data prints as it was typed, unless rounding is asked for.
+    \bool_if:NF \l__mechcalc_rounding_bool
+      {
+        \exp_args:NV \clist_if_in:nnT \l__mechcalc_flag_tl { given }
+          { \bool_set_true:N \l__mechcalc_exact_bool }
+      }
+    \bool_if:NTF \l__mechcalc_exact_bool
+      { \tl_set:Nn \l__mechcalc_opts_tl { round-mode = none } }
+      {
+        \int_compare:nNnTF \l__mechcalc_places_int < { 0 }
+          { \tl_set:Nx \l__mechcalc_opts_tl { round-mode = figures, round-precision = \int_use:N \l__mechcalc_digits_int } }
+          { \tl_set:Nx \l__mechcalc_opts_tl { round-mode = places, round-precision = \int_use:N \l__mechcalc_places_int } }
+      }
+    \tl_if_empty:NTF \l__mechcalc_unit_tl
+      {
+        \use:e { \exp_not:N \num [ \exp_not:V \l__mechcalc_opts_tl ] { \exp_not:V \l__mechcalc_num_tl } }
+      }
+      {
+        \use:e
+          {
+            \exp_not:N \qty [ \exp_not:V \l__mechcalc_opts_tl ]
+              { \exp_not:V \l__mechcalc_num_tl } { \exp_not:V \l__mechcalc_unit_tl }
+          }
+      }
+  }
+
+% \sol{name}: the symbolic solution.
+\NewDocumentCommand \sol { m }
+  {
+    \tl_if_exist:cTF { \__mechcalc_cs:nn { sol } {#1} }
+      { \ensuremath { \tl_use:c { \__mechcalc_cs:nn { sol } {#1} } } }
+      { \__mechcalc_missing:n {#1} }
+  }
+
+% \given{a, F, \alpha}: a = 2 m, F = 10 kN, alpha = 30 degrees.
+\NewDocumentCommand \given { O{} m }
+  {
+    \group_begin:
+      \keys_set:nn { mechcalc } {#1}
+      \seq_clear:N \l__mechcalc_given_seq
+      \clist_map_inline:nn {#2}
+        { \seq_put_right:Nn \l__mechcalc_given_seq { \ensuremath { ##1 = \val {##1} } } }
+      \seq_use:Nn \l__mechcalc_given_seq { ,~ }
+    \group_end:
+  }
+
+% ---------------------------------------------------------------- blocks
+% calc and solve print their body as an equation; mechcalc reads it.
+\cs_new_protected:Npn \__mechcalc_show:nnn #1#2#3
+  {
+    \keys_set:nn { mechcalc } {#1}
+    \bool_if:NF \l__mechcalc_hide_bool
+      { \begin {#3} \begin {aligned} #2 \end {aligned} \end {#3} }
+  }
+\NewDocumentEnvironment { solve }  { O{} m +b } { \__mechcalc_show:nnn {#1} {#3} { equation } }  { }
+\NewDocumentEnvironment { solve* } { O{} m +b } { \__mechcalc_show:nnn {#1} {#3} { equation* } } { }
+\NewDocumentEnvironment { calc }   { O{} +b }   { \__mechcalc_show:nnn {#1} {#2} { equation } }  { }
+\NewDocumentEnvironment { calc* }  { O{} +b }   { \__mechcalc_show:nnn {#1} {#2} { equation* } } { }
+
+% pycalc is Python for mechcalc: LaTeX skips it.
+\NewDocumentEnvironment { pycalc } { } { \comment } { \endcomment }
+
+% ---------------------------------------------------------------- the values
+\AtBeginDocument
+  {
+    \file_if_exist:nTF { \c_sys_jobname_str .calc.tex }
+      { \file_input:n { \c_sys_jobname_str .calc.tex } }
+      { \msg_warning:nn { mechcalc } { no-calc } }
+  }
