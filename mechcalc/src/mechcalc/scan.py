@@ -55,6 +55,8 @@ class Document:
     """Every name written in \\val, \\rawval, \\sol or \\given, as written."""
     figures: list[Path] = field(default_factory=list)
     files: list[Path] = field(default_factory=list)
+    listings: set[str] = field(default_factory=set)
+    """Environments the document defines for showing code, which mechcalc doesn't read."""
 
 
 def _line_at(text: str, i: int) -> int:
@@ -64,6 +66,30 @@ def _line_at(text: str, i: int) -> int:
 def _blank(text: str) -> str:
     """The text with everything but line breaks turned into spaces, so positions stay put."""
     return re.sub(r"[^\n]", " ", text)
+
+
+_VERBATIM_ENVS = r"lstlisting|tcblisting|tcboutputlisting|verbatim|Verbatim|BVerbatim|LVerbatim|minted|comment|filecontents"
+_VERBATIM = re.compile(r"\\begin\s*\{(" + _VERBATIM_ENVS + r")(\*?)\}.*?\\end\s*\{\1\2\}", re.S)
+_INLINE = re.compile(r"\\(?:verb|lstinline|mintinline\{[^}]*\})\*?([^A-Za-z\s{])(.*?)\1|\\(?:lstinline|mintinline\{[^}]*\})\{[^}]*\}")
+
+
+_DEFINED_VERBATIM = re.compile(
+    r"\\(?:newtcblisting|NewTCBListing|DeclareTCBListing|lstnewenvironment|DefineVerbatimEnvironment|newminted)\s*\*?\s*\{\\?([A-Za-z@]+\*?)\}"
+)
+
+
+def listing_envs(text: str) -> set[str]:
+    """Environments a document defines for showing code: \\newtcblisting{texcode}..., \\lstnewenvironment{...}."""
+    return set(_DEFINED_VERBATIM.findall(text))
+
+
+def blank_verbatim(text: str, extra: set[str] = frozenset()) -> str:
+    """Code shown as code (listings, verbatim, \\verb, and listing environments in `extra`) turned into spaces, line breaks kept."""
+    text = _VERBATIM.sub(lambda m: _blank(m.group(0)), text)
+    for env in extra:
+        e = re.escape(env)
+        text = re.sub(r"\\begin\s*\{" + e + r"\}.*?\\end\s*\{" + e + r"\}", lambda m: _blank(m.group(0)), text, flags=re.S)
+    return _INLINE.sub(lambda m: _blank(m.group(0)), text)
 
 
 def strip_comments(text: str) -> str:
@@ -109,15 +135,18 @@ def _scan_file(doc: Document, path: Path, seen: set[Path]) -> None:
     seen.add(path)
     doc.files.append(path)
     raw = path.read_text(encoding="utf-8", errors="replace")
+    # Code shown as code (a listing of a \\param line, say) is not part of the document's maths.
+    doc.listings |= listing_envs(strip_comments(raw))
+    shown = blank_verbatim(raw, doc.listings)
 
     # pycalc first, on the text as written: Python has % and # of its own.
     pyspans: list[tuple[int, int, Block]] = []
-    for m in re.finditer(r"\\begin\s*\{pycalc\}", raw):
+    for m in re.finditer(r"\\begin\s*\{pycalc\}", shown):
         # Skip one that is commented out.
         line_start = raw.rfind("\n", 0, m.start()) + 1
         if re.search(r"(?<!\\)%", raw[line_start : m.start()]):
             continue
-        end = raw.find("\\end{pycalc}", m.end())
+        end = shown.find("\\end{pycalc}", m.end())
         if end < 0:
             raise ScanError(path, _line_at(raw, m.start()), "this pycalc block is never ended with \\end{pycalc}")
         body = raw[m.end() : end]
@@ -128,7 +157,7 @@ def _scan_file(doc: Document, path: Path, seen: set[Path]) -> None:
             body = body[nl + 1 :]
         pyspans.append((m.start(), end + len("\\end{pycalc}"),
                         Block("pycalc", body, path, _line_at(raw, m.start()) + first)))
-    text = raw
+    text = shown
     for s, e, _ in pyspans:
         text = text[:s] + _blank(text[s:e]) + text[e:]
     text = strip_comments(text)

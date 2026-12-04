@@ -19,6 +19,8 @@ Write the given data of a homework once, at the top of the `.tex`, and write the
 $B = \sol{B} = \val{B}$     % B = F sin(alpha)/2 = 2.50 kN
 ```
 
+A one-page guide is in `guide/guide.pdf`.
+
 ## Setup
 
 1. `pip install mechcalc`. From this folder, use `pip install .`
@@ -48,7 +50,7 @@ Package options: `\usepackage[digits=4]{mechcalc}`.
 
 Block options: `hide` works it out without printing it, `start={x=1, y=2}` gives start values for nonlinear equations, and `nosol` skips the symbolic solution.
 
-A part of an equation that holds `\val`, `\sol`, `\qty` or `\num`, or that comes after `\approx`, is printed but not read. So `B = \frac{F a}{L} = \val{B}` is fine.
+A part of an equation that holds `\val`, `\sol`, `\qty` or `\num`, or that comes after `\approx`, is printed but not read. Code shown as code is not read either: `lstlisting`, `verbatim`, `minted`, `tcblisting`, `\verb`, and listing environments the document defines with `\newtcblisting` or `\lstnewenvironment`. So `B = \frac{F a}{L} = \val{B}` is fine.
 
 `solve*` and `calc*` print without an equation number.
 

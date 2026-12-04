@@ -206,3 +206,22 @@ def test_no_node_is_fine(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert main([str(d / "beam.tex")]) == 0
     assert "Node isn't installed" in capsys.readouterr().out
+
+
+def test_code_shown_as_code_is_left_alone(tmp_path):
+    body = ("\\begin{lstlisting}\n\\param{a}{5}{}\n\\begin{solve}{x}\n x = a\n\\end{solve}\n\\begin{pycalc}\nboom = 1/0\n\\end{pycalc}\n\\end{lstlisting}\n"
+            "\\verb|\\param{a}{7}{}| and \\lstinline{\\param{b}{1}{}}\n"
+            "\\begin{solve}{y}\n y = 2a\n\\end{solve}")
+    p = doc(tmp_path, body, "\\param{a}{2}{}\n")
+    out = work_out(scan(p))
+    assert not out.errors
+    assert set(out.values) == {"a", "y"} and out.values["y"].value == 4
+    # Line numbers still count the lines that were left out.
+    assert out.values["y"].where[1] == 15
+
+
+def test_listing_environments_a_document_defines(tmp_path):
+    pre = "\\newtcblisting{texcode}[1][]{listing only}\n\\lstnewenvironment{py}{}{}\n\\param{a}{2}{}\n"
+    body = "\\begin{texcode}\n\\param{a}{5}{}\n\\end{texcode}\n\\begin{py}\n\\begin{solve}{z} z = 1 \\end{solve}\n\\end{py}\n\\begin{calc}\n c = 3a\n\\end{calc}"
+    out = work_out(scan(doc(tmp_path, body, pre)))
+    assert not out.errors and set(out.values) == {"a", "c"} and out.values["c"].value == 6

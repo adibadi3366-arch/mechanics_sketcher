@@ -1,0 +1,62 @@
+% Made with Mech Sketch. Needs \usepackage{tikz} and \usetikzlibrary{arrows.meta}.
+\begin{tikzpicture}[x=1mm, y=1mm, line cap=round, line join=round,
+  member/.style={line width=0.8pt},
+  dim/.style={line width=0.3pt},
+  symbol/.style={line width=0.4pt},
+  hatch/.style={line width=0.3pt},
+  arrow/.style={line width=0.6pt},
+  label/.style={inner sep=0.7mm},
+  tip/.tip={Stealth[length=1.8mm, width=1.1mm, inset=0.5mm]},
+  bigtip/.tip={Stealth[length=2.7mm, width=1.65mm, inset=0.76mm]},
+  smalltip/.tip={Stealth[length=1.12mm, width=0.68mm, inset=0.31mm]}]
+  \useasboundingbox (-9.07,-21.19) rectangle (90.93,24.46);
+  \fill[fill={rgb,255:red,218;green,230;blue,245}, even odd rule] (0,0) -- (32.74,0) -- (32.74,9.82) -- (0,9.82) -- cycle;
+  \fill[fill={rgb,255:red,218;green,230;blue,245}, even odd rule] (32.74,0) -- (81.86,0) -- (81.86,9.82) -- (32.74,9.82) -- cycle;
+  \draw[member] (0,0) -- (32.74,0);
+  \draw[member] (32.74,0) -- (81.86,0);
+  \draw[symbol, fill=white] (0,0) -- (-2.4,-4) -- (2.4,-4) -- cycle;
+  \draw[hatch] (-2.85,-4) -- (-3.91,-5.25) (-1.7,-4) -- (-2.76,-5.25) (-0.55,-4) -- (-1.61,-5.25) (0.6,-4) -- (-0.46,-5.25) (1.75,-4) -- (0.69,-5.25) (2.9,-4) -- (1.84,-5.25);
+  \draw[symbol] (-4,-4) -- (4,-4);
+  \draw[symbol, fill=white] (0,0) circle[radius=0.55];
+  \draw[symbol, fill=white] (81.86,0) -- (79.46,-3.4) -- (84.26,-3.4) -- cycle;
+  \draw[symbol, fill=white] (80.54,-4) circle[radius=0.6];
+  \draw[symbol, fill=white] (83.18,-4) circle[radius=0.6];
+  \draw[hatch] (79.01,-4.6) -- (77.95,-5.85) (80.16,-4.6) -- (79.1,-5.85) (81.31,-4.6) -- (80.25,-5.85) (82.46,-4.6) -- (81.4,-5.85) (83.61,-4.6) -- (82.55,-5.85) (84.76,-4.6) -- (83.7,-5.85);
+  \draw[symbol] (77.86,-4.6) -- (85.86,-4.6);
+  \draw[symbol, fill=white] (81.86,0) circle[radius=0.55];
+  \draw[arrow, draw={rgb,255:red,211;green,47;blue,47}, -bigtip] (61.1,16.37) -- (32.74,0);
+  \node[label, anchor=south west, text={rgb,255:red,211;green,47;blue,47}] at (61.1,16.37) {$F = \val{F}$};
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (0,9.82) -- (0,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (8.19,9.82) -- (8.19,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (16.37,9.82) -- (16.37,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (24.56,9.82) -- (24.56,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (32.74,9.82) -- (32.74,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}] (0,9.82) -- (32.74,9.82);
+  \node[label, anchor=south, text={rgb,255:red,21;green,101;blue,192}] at (16.37,9.82) {$q$};
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (32.74,9.82) -- (32.74,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (40.93,9.82) -- (40.93,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (49.12,9.82) -- (49.12,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (57.3,9.82) -- (57.3,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (65.49,9.82) -- (65.49,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (73.67,9.82) -- (73.67,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}, -smalltip] (81.86,9.82) -- (81.86,0);
+  \draw[symbol, draw={rgb,255:red,21;green,101;blue,192}] (32.74,9.82) -- (81.86,9.82);
+  \draw[dim] (0,-1) -- (0,-14.6) (32.74,-1) -- (32.74,-14.6);
+  \draw[dim, tip-tip] (0,-13.1) -- (32.74,-13.1);
+  \node[label, anchor=north] at (16.37,-13.1) {$a$};
+  \draw[dim] (32.74,-1) -- (32.74,-14.6) (81.86,-1) -- (81.86,-14.6);
+  \draw[dim, tip-tip] (32.74,-13.1) -- (81.86,-13.1);
+  \node[label, anchor=north] at (57.3,-13.1) {$b$};
+\end{tikzpicture}%
+% The drawing this figure was made from, for Mech Sketch (mech-sketch.org) to open again.
+% mech-sketch drawing: H4sIAAAAAAAAA61WXW+bMBT9K9Pdq4vABAi8rdIqTWo1VXvYw5gqB5zEirGJcVqyKv99Ml92lo+20vJAYnzPuYd77zF5BSo0
+% mech-sketch drawing: 04w2kP16BVZCBlKxFROAQO9rChnUkgkNCFrIfAT77tpoIkrCpaCQabWjBzSA6+AN4IbqYg0ZlEEMFoXPohIvPf68wRKeZcFv
+% mech-sketch drawing: JOczC+NMUEDmKYZHqfEo7wI4ugDGEzg8Af9GUEjRaEWY0H3lB4pCMlGwknbayShi4XalS7uJzykaSNZSsT9SaML/JelU9QTJ
+% mech-sketch drawing: hwjwSBBOBPMrBCUzA1LQs/krWZ4keSZ8RyHDCORy2VAN2U3oYQS0rRVkQKas6QeyHom+kjW8kHUxZQ38cz1s9tVCcsc5TeBM
+% mech-sketch drawing: f7Ora6lMHzdMdOPZtY/osSBErDi9MpdNgK+wKck5VRNheJ1wnFBJygmCLeQGe3GQpGk4T5J0niZpOBUn8IefX/ui3JlKrOWL
+% mech-sketch drawing: qY/Ua0DAyYLyYaeQXJqoz2WIl3g5FrAJTk3gqGKCDsqkmAzpd0+iA8gCBNsAshmCLe6/gkHMFsw9Z9Ew0+XACNkJDVlk5W1d
+% mech-sketch drawing: eUEUR4Vv5c0+Ii/6b/ISK++auujc9D1T1TAjaIZA0FZ/KyELEgRLttop+pOVev1Qmf75CEpW/SgI73Ob7n3vT5Pu7EbdWAz7
+% mech-sketch drawing: r7CUqjBT5M1Rf6JlvhcfEHAqVno9hPkejhDURJGqMSBiLpq2g1etnXeCmWHL84pqReHQOXIMXRx58DT0zobewdFETrEbxmWe
+% mech-sketch drawing: C/qipTAQwuu1IybP+xsT2PciHEbpPEmi2KEp6UpRag3Rv9Nga5m2lmN2IX+e11Q58u8t+t6iIwSKNjuupyyPNu7RKZ5/Evjl
+% mech-sketch drawing: qbWhZjEFz7049nE088P5peKcYdu7bHunwuG7SW4txa1DgN9N8PDkdNksLMn8JLh98m2wWbijdkJckdalfq1Ie7hCf+i2Hkih
+% mech-sketch drawing: ZDM6o3ed++/I2A+BIJU5Gn5025+CzpCk0OyZjg79C3tCNWpaCQAA

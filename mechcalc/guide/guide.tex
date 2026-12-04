@@ -1,163 +1,201 @@
-% One-page guide: parametric homework with mechcalc and Mech Sketch.
-% Build: latexmk -pdf guide.tex
+% mechcalc: a one-page guide, in the style of the Mech Sketch guide.
+% It uses mechcalc itself: every value on the page is worked out by it.
+% Build with XeLaTeX: latexmk (the .latexmkrc here runs mechcalc first).
 \documentclass[9pt,a4paper]{extarticle}
-\usepackage[margin=11mm,top=9mm,bottom=9mm]{geometry}
-\usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{amsmath}
-\usepackage{siunitx}
+\usepackage[a4paper, margin=11mm, top=9mm, bottom=8mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Inter}[UprightFont = *-Regular, BoldFont = *-SemiBold, ItalicFont = *-Italic, BoldItalicFont = *-SemiBoldItalic]
+\newfontfamily\heavy{Inter}[UprightFont = *-ExtraBold]
+\setmonofont{DejaVu Sans Mono}[Scale=0.86]
 \usepackage{xcolor}
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning}
-\usepackage{multicol}
-\usepackage{listings}
+\usepackage{graphicx}
+\usepackage[most]{tcolorbox}
 \usepackage{enumitem}
-\usepackage{titlesec}
-\usepackage{booktabs}
 \usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[digits=3]{mechcalc}
 \usepackage[hidelinks]{hyperref}
 
-\definecolor{ink}{HTML}{1F3A5F}
-\definecolor{soft}{HTML}{EEF3F9}
-\definecolor{code}{HTML}{F5F5F2}
-\definecolor{mark}{HTML}{B3261E}
+\definecolor{ink}{HTML}{17201B}
+\definecolor{ink2}{HTML}{55615A}
+\definecolor{board}{HTML}{E7EBE5}
+\definecolor{soft}{HTML}{F3F5F1}
+\definecolor{cardline}{HTML}{D3D8D0}
+\definecolor{softline}{HTML}{C2CABF}
+\definecolor{betapurple}{HTML}{6B2FA3}
+\color{ink}
 
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{3pt}
-\setlength{\columnsep}{7mm}
-\titleformat{\section}{\sffamily\bfseries\color{ink}}{\thesection}{0.5em}{}
-\titlespacing*{\section}{0pt}{8pt}{3pt}
-\setlist{nosep,leftmargin=1.2em,itemsep=2pt}
-\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{code},frame=none,
-  columns=fullflexible,keepspaces=true,aboveskip=3pt,belowskip=3pt,xleftmargin=3pt,xrightmargin=3pt,
-  commentstyle=\color{gray},morecomment=[l]{\%},showstringspaces=false}
-\newcommand{\cmd}[1]{\texttt{\small #1}}
-\newcommand{\key}[1]{\textsf{\bfseries #1}}
+\setlength{\parskip}{0pt}
+\pagestyle{empty}
+\linespread{1.1}
+\setlist{nosep, leftmargin=11pt, itemsep=1.5pt, label={\textbullet}}
 
-% The example figure shows F as \val{F}, which mechcalc's package fills in;
-% this guide doesn't load it, so here it is by hand.
-\newcommand{\val}[2][]{\qty{10}{\kilo\newton}}
+% A key or a field, as it is written on screen.
+\newcommand{\key}[1]{\tikz[baseline=(k.base)]\node[draw=softline, fill=white, rounded corners=1.5pt, inner sep=1.2pt, inner xsep=2.6pt, font=\ttfamily\scriptsize](k){\strut #1};}
+\newcommand{\betatag}{\tikz[baseline=(b.base)]\node[fill=betapurple, text=white, rounded corners=4pt, inner sep=1.4pt, inner xsep=4pt, font=\bfseries\scriptsize](b){\strut BETA};}
+\newcommand{\badge}[1]{\tikz[baseline=(n.base)]\node[fill=ink, text=white, rounded corners=2.5pt, minimum size=12pt, inner sep=0pt, font=\bfseries\small](n){#1};}
+\newcommand{\code}[1]{\texttt{#1}}
+% A card's heading: number, title, and where it happens.
+\newcommand{\cardhead}[3]{\badge{#1}\hspace{5pt}{\large\bfseries #2}\hfill{\small\color{ink2}#3}\par\vspace{6pt}}
+\newcommand{\head}[1]{{\large\bfseries #1}\par\vspace{5pt}}
+\newcommand{\note}[1]{\par\vspace{2pt}{\scriptsize\color{ink2}#1}\par}
+
+\lstdefinestyle{guidecode}{basicstyle=\ttfamily\scriptsize\color{ink}, columns=fullflexible, keepspaces=true,
+  commentstyle=\color{ink2}, morecomment=[l]\%, showstringspaces=false}
+\tcbset{
+  cardstyle/.style={enhanced, nobeforeafter, box align=top, colback=white, colframe=cardline, boxrule=0.6pt, arc=6pt,
+    left=8pt, right=8pt, top=7pt, bottom=8pt, boxsep=0pt, before upper={\raggedright\small}},
+  screen/.style={enhanced, colback=white, colframe=softline, boxrule=0.4pt, arc=2pt,
+    left=4pt, right=4pt, top=3pt, bottom=3pt, boxsep=0pt},
+  codestyle/.style={listing only, enhanced, colback=soft, colframe=soft, boxrule=0pt, arc=3pt,
+    left=5pt, right=5pt, top=3pt, bottom=3pt, boxsep=0pt,
+    listing options={style=guidecode}},
+}
+\newtcblisting{texcode}{codestyle}
+
+% ---- The example's data: the same lines card 1 shows. ----
+\param{a}{2}{\metre}
+\param{b}{3}{\metre}
+\param{F}{10}{\kilo\newton}
+\param{\alpha}{30}{\degree}
+\param{q}{4}{\kilo\newton\per\metre}
 
 \begin{document}
 
-{\sffamily\bfseries\LARGE\color{ink} Parametric homework with mechcalc and Mech Sketch}\par
-\vspace{1pt}
-{\sffamily Write the given data once and the equations once, in LaTeX. Change a number, build, and every result and figure follows.}
+% ---------- Title ----------
+\begin{minipage}[t]{0.66\linewidth}\raggedright
+  {\fontsize{30}{32}\selectfont\heavy mechcalc}\hspace{6pt}{\large\color{ink2}guide}\par\vspace{5pt}
+  {\normalsize Parametric homework: write the given data and the equations once, in LaTeX. Change a number, build, and every result and figure follows.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.32\linewidth}\raggedleft
+  \vspace{2pt}
+  \tikz\node[fill=ink, text=white, rounded corners=5pt, inner sep=6pt, inner xsep=9pt, font=\bfseries\normalsize]{pip install ./mechcalc};\par\vspace{5pt}
+  {\scriptsize\color{ink2}Python 3.10+\enspace·\enspace any LaTeX\enspace·\enspace Node optional\enspace·\enspace free}
+\end{minipage}
 
-\vspace{4pt}
-\begin{center}
-\begin{tikzpicture}[font=\sffamily\footnotesize, node distance=6mm,
-  box/.style={draw=ink, fill=soft, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm, text width=27mm},
-  tool/.style={box, fill=ink, text=white},
-  ->/.style={-{Stealth[length=2mm]}, thick, draw=ink}]
-  \node[box] (tex) {\textbf{homework.tex}\\\cmd{\textbackslash param}, \cmd{solve}};
-  \node[tool, right=of tex] (mc) {\textbf{mechcalc}\\solves the equations};
-  \node[box, right=of mc] (out) {\textbf{.calc.tex}\\\textbf{.params.json}};
-  \node[tool, right=of out] (ms) {\textbf{Mech Sketch}\\figures follow};
-  \node[box, right=of ms] (pdf) {\textbf{PDF}\\values filled in};
-  \draw[->] (tex) -- (mc); \draw[->] (mc) -- (out); \draw[->] (out) -- (ms); \draw[->] (ms) -- (pdf);
-\end{tikzpicture}
-\end{center}
-\vspace{-2pt}
+\vspace{7pt}
+{\scriptsize\color{ink2}Items marked \betatag\ are in the Mech Sketch beta at \textbf{\color{ink}mech-sketch.org/beta/} until it is merged. Every value and figure on this page was worked out by mechcalc and compiled in this PDF.}
+\vspace{6pt}
 
-\begin{multicols}{2}
+% ---------- The four steps ----------
+\newlength{\halfw}\setlength{\halfw}{\dimexpr(\linewidth-8pt)/2\relax}
+\newlength{\thirdw}\setlength{\thirdw}{\dimexpr(\linewidth-16pt)/3\relax}
+\begin{tcolorbox}[cardstyle, width=\halfw, equal height group=row1]
+\cardhead{1}{Write the data}{the preamble}
+\begin{texcode}
+\usepackage{mechcalc}
 
-\section{Set up once}
-\begin{enumerate}
-\item In the \cmd{mechcalc} folder of the Mech Sketch repository, run \cmd{pip install .}
-\item Copy \cmd{examples/beam/.latexmkrc} next to your homework. It runs mechcalc before every LaTeX run. On Windows, write \cmd{py} in it if \cmd{python} isn't found.
-\item Optional: install Node 18 or later. Figures then change shape with the data, not just their labels.
-\item In the preamble: \cmd{\textbackslash usepackage\{mechcalc\}}. It loads \cmd{amsmath} and \cmd{siunitx}, and reads the values by itself.
-\end{enumerate}
-
-\section{Write the data and the equations}
-\begin{lstlisting}
-\param{a}{2}{\metre}          % name, value, unit
+\param{a}{2}{\metre}           % name, value, unit
 \param{b}{3}{\metre}
 \param{F}{10}{\kilo\newton}
-\param{\alpha}{30}{\degree}   % worked with in radians
-
-\begin{calc}                   % definitions, one per line
-  L &= a + b
-\end{calc}
-
-\begin{solve}{A_x [\kilo\newton], B [\kilo\newton]}
+\param{\alpha}{30}{\degree}    % in radians in the maths
+\param{q}{4}{\kilo\newton\per\metre}
+\end{texcode}
+\vspace{4pt}
+\begin{tcolorbox}[screen]
+\small\code{\textbackslash given\{a, b, F, \textbackslash alpha\}} gives:\enspace \given{a, b, F, \alpha}
+\end{tcolorbox}
+\vspace{6pt}
+Each value is written \textbf{once}, here. It can be a formula of those before it: \code{\textbackslash param\{L\}\{a+b\}\{\textbackslash metre\}}. Angles in \code{\textbackslash degree} are worked with in radians and printed in degrees.\par\vspace{3pt}
+The package loads \code{amsmath} and \code{siunitx}, and reads what mechcalc works out by itself.\par\vspace{3pt}
+Outside LaTeX (in pycalc, in Mech Sketch's fields, in the JSON) a name is written plainly: \code{\textbackslash alpha} is \code{alpha}, \code{A\_\{x\}} is \code{A\_x}, \code{\textbackslash dot\{x\}} is \code{x\_dot}.
+\end{tcolorbox}\hfill
+\begin{tcolorbox}[cardstyle, width=\halfw, equal height group=row1]
+\cardhead{2}{Solve the equations}{in LaTeX, as printed}
+\begin{texcode}
+\begin{calc}[hide]  L = a + b  \end{calc}
+\begin{solve*}{A_x [\kilo\newton], B [\kilo\newton]}
   \begin{bmatrix} 1 & 0 \\ 0 & L \end{bmatrix}
   \begin{bmatrix} A_x \\ B \end{bmatrix}
   = \begin{bmatrix} F\cos\alpha \\ F a\sin\alpha \end{bmatrix}
-\end{solve}
-
-$B = \sol{B} = \val{B}$       % B = Fa sin(alpha)/L = 2.00 kN
-\end{lstlisting}
-\begin{itemize}
-\item \cmd{calc} and \cmd{solve} print as equations. \cmd{solve*} and \cmd{calc*} print without a number; \cmd{[hide]} works a block out without printing it.
-\item \cmd{\{\}} in place of the unknowns: every name not known yet. Nonlinear equations need start values: \cmd{\textbackslash begin\{solve\}[start=\{x=1\}]\{x\}}.
-\item \cmd{\textbackslash begin\{pycalc\}} \dots\ \cmd{\textbackslash end\{pycalc\}}: plain Python, for what is easier as code. Every value is there by name (\cmd{A\_y}, \cmd{alpha}); the numbers it sets become results.
-\end{itemize}
-
-\section{Print the results}
-\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
-\toprule
-\cmd{\textbackslash val\{B\}} & the number, 3 significant digits; given data as typed \\
-\cmd{\textbackslash val\{B\}[\textbackslash kilo\textbackslash newton]} & with a unit \\
-\cmd{\textbackslash val[digits=5]\{B\}} & also \cmd{places=2}, \cmd{exact}, \cmd{deg}, \cmd{bare} \\
-\cmd{\textbackslash sol\{B\}} & the symbolic solution, $\frac{Fa\sin\alpha}{L}$ \\
-\cmd{\textbackslash rawval\{B\}} & the bare number, for \cmd{\textbackslash qty} or pgfmath \\
-\cmd{\textbackslash given\{a, F, \textbackslash alpha\}} & $a = \qty{2}{\metre}$, $F = \qty{10}{\kilo\newton}$, $\alpha = \ang{30}$ \\
-\bottomrule
-\end{tabularx}
+\end{solve*}
+$B = \sol{B} = \val{B}$
+\end{texcode}
 \vspace{2pt}
-Decimal comma: \cmd{\textbackslash sisetup\{output-decimal-marker=\{,\}\}}. Other default rounding: \cmd{\textbackslash usepackage[digits=4]\{mechcalc\}}.
+\begin{tcolorbox}[screen, top=0pt, bottom=4pt, before upper={\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}\setlength{\abovedisplayshortskip}{3pt}\setlength{\belowdisplayshortskip}{3pt}}]
+\begin{calc}[hide]
+  L = a + b
+\end{calc}%
+\begin{solve*}{A_x [\kilo\newton], B [\kilo\newton]}
+  \begin{bmatrix} 1 & 0 \\ 0 & L \end{bmatrix}
+  \begin{bmatrix} A_x \\ B \end{bmatrix}
+  = \begin{bmatrix} F\cos\alpha \\ F a\sin\alpha \end{bmatrix}
+\end{solve*}
+\centering $B = \sol{B} = \val{B}$,\quad $A_x = \val{A_x}$
+\end{tcolorbox}
+\vspace{6pt}
+\textbf{calc} defines, one per line; \textbf{solve} solves for the unknowns it names (a unit after each is for printing). Both print as equations: \code{solve*} without a number, \code{[hide]} not at all. Nonlinear: \code{[start=\{x=1\}]}.\par\vspace{3pt}
+\textbf{pycalc} holds plain Python, for what is easier as code; every value is there by name (\code{A\_y}, \code{alpha}).
+\end{tcolorbox}\par\vspace{8pt}
+\begin{tcolorbox}[cardstyle, width=\halfw, equal height group=row2]
+\cardhead{3}{Draw the figure \betatag}{Mech Sketch, nothing selected}
+\begin{minipage}[t]{0.33\linewidth}\vspace{0pt}
+  \begin{tcolorbox}[screen, left=0pt, right=0pt, top=0pt, bottom=0pt, arc=1pt]
+  \includegraphics[width=\linewidth]{figs/shot-params.png}
+  \end{tcolorbox}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.63\linewidth}\vspace{0pt}\raggedright
+  \textbf{Load params.json…} brings in what mechcalc wrote next to your \code{.tex}, results too; or \textbf{Add a parameter}. Drag a \textbf{slider} to see the drawing follow.\par\vspace{5pt}
+  \begin{tcolorbox}[screen, left=0pt, right=0pt, top=0pt, bottom=0pt, arc=1pt]
+  \includegraphics[width=\linewidth]{figs/shot-dim.png}
+  \end{tcolorbox}
+  \vspace{4pt}
+  \textbf{Dimension} a line \code{a}, \code{2a} or \code{a + b}: it drives the line and keeps following. Any other word is still a label.
+\end{minipage}
+\par\vspace{6pt}
+\textbf{Loads} take \code{F} or \code{q} as magnitude, and show the name, the value or both ($F = \qty{10}{\kilo\newton}$). \textbf{Plots} take \code{A\_y x - q x\^{}2/2}, with piece ends \code{a}, \code{a + b}. Export \textbf{TikZ} with \textbf{Write values as \textbackslash val\{…\} in TikZ} on and \code{\textbackslash input} it: LaTeX fills the values in.
+\end{tcolorbox}\hfill
+\begin{tcolorbox}[cardstyle, width=\halfw, equal height group=row2]
+\cardhead{4}{Build, change a number}{latexmk or VS Code}
+\begin{tcolorbox}[screen]
+\centering
+\resizebox{0.7\linewidth}{!}{\input{figs/beam-b3}}\par
+\vspace{1pt}{\scriptsize\code{\textbackslash param\{b\}\{3\}\{\textbackslash metre\}}\enspace$\downarrow$\enspace\code{\textbackslash param\{b\}\{6\}\{\textbackslash metre\}}, build}\par\vspace{2pt}
+\resizebox{0.7\linewidth}{!}{\input{figs/beam-b6}}
+\end{tcolorbox}
+\note{The figure of \code{examples/beam} as exported, and after one change: $a$ keeps its drawn length, $b$ follows.}
+\vspace{4pt}
+A build runs \textbf{mechcalc} first, then updates the figures (with Node), then LaTeX. Every \code{\textbackslash val}, \code{\textbackslash sol} and figure follows. By hand: \code{python -m mechcalc homework.tex}.\par\vspace{3pt}
+\textbf{When something is wrong}: \textbf{??} in the PDF is a value not worked out yet. Errors name the line: \code{homework.tex:42: the matrix is singular}. A figure that can't follow is left as it was.
+\end{tcolorbox}\par
 
-\section{Equations mechcalc can read}
+\vspace{8pt}
+
+% ---------- Bottom row ----------
+\tcbset{panelstyle/.style={enhanced, nobeforeafter, box align=top, width=\thirdw, equal height group=bottom,
+  boxrule=0pt, arc=6pt, left=8pt, right=8pt, top=7pt, bottom=8pt, boxsep=0pt, before upper={\raggedright\small}}}
+\begin{tcolorbox}[panelstyle, colback=ink, colframe=ink, coltext=white]
+\head{Set it up once}
+\code{pip install .} in the \textbf{mechcalc} folder of the Mech Sketch repository.\par\vspace{3pt}
+Copy \code{examples/beam/.latexmkrc} next to your homework, so a normal build runs mechcalc (on Windows, \code{py} if \code{python} isn't found).\par\vspace{3pt}
+\textbf{Node} 18+ is optional: figures then change shape too, not just their labels.
+\end{tcolorbox}\hfill
+\begin{tcolorbox}[panelstyle, colback=board, colframe=board]
+\head{Print the results}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\code{\textbackslash val\{B\}} & \val{B} \\
+\code{\textbackslash val[digits=5]\{B\}} & \val[digits=5]{B} \\
+\code{\textbackslash val\{L\}[\textbackslash metre]} & \val{L}[\metre] \\
+\code{\textbackslash sol\{B\}} & $\sol{B}$ \\
+\code{\textbackslash rawval\{B\}} & \rawval{B}, for \code{\textbackslash qty} \\
+\end{tabularx}\par\vspace{3pt}
+Results get 3 significant digits, given data prints as typed; \code{siunitx} sets the decimal comma.
+\end{tcolorbox}\hfill
+\begin{tcolorbox}[panelstyle, colback=board, colframe=board]
+\head{Equations it can read}
 \begin{itemize}
-\item \key{Letters side by side multiply}, as LaTeX reads them: \cmd{Fa} is $F\cdot a$. Longer names go in a subscript: \cmd{F\_\{AB\}}, \cmd{M\_\{\textbackslash max\}}.
-\item \key{A function's argument} goes in brackets or comes last: \cmd{b\textbackslash sin\textbackslash alpha}, not \cmd{\textbackslash sin\textbackslash alpha\textbackslash,b} (that is $\sin(\alpha b)$).
-\item \cmd{e} is Euler's number unless it is a \cmd{\textbackslash param} or a result. \cmd{I}, \cmd{E}, \cmd{S} and \cmd{N} are always names.
-\item \cmd{2\{,\}5} and \cmd{2,5} are decimals; \cmd{30\textasciicircum\textbackslash circ} is in degrees.
-\item \key{No units in equations}: keep them consistent yourself (kN and m throughout).
-\item A part holding \cmd{\textbackslash val}, \cmd{\textbackslash sol} or \cmd{\textbackslash qty}, or coming after \cmd{\textbackslash approx}, is printed but not read: \cmd{B = \textbackslash frac\{Fa\}\{L\} = \textbackslash val\{B\}} is fine.
-\item Outside LaTeX (pycalc, Mech Sketch, the JSON) names are written plainly: \cmd{\textbackslash alpha} is \cmd{alpha}, \cmd{A\_\{x\}} is \cmd{A\_x}, \cmd{\textbackslash dot\{x\}} is \cmd{x\_dot}.
+\item \code{Fa} is $F\cdot a$; longer names in a subscript: \code{F\_\{AB\}}.
+\item Arguments in brackets, or last: \code{b\textbackslash sin\textbackslash alpha}.
+\item \code{30\^{}\textbackslash circ} is degrees; \code{2\{,\}5} a decimal.
+\item No units in equations: keep them consistent.
+\item \code{= \textbackslash val\{B\}} after a formula is printed, not read.
 \end{itemize}
-
-\columnbreak
-
-\section{Draw the figure in Mech Sketch}
-In the beta, \href{https://mech-sketch.org/beta/}{\cmd{mech-sketch.org/beta}}:
-\begin{enumerate}
-\item With nothing selected, under \key{Parameters}: \key{Load params.json\dots} (mechcalc writes it next to your \cmd{.tex}), or \key{Add a parameter} to type them yourself.
-\item \key{Dimension} a line with a formula: \cmd{a}, \cmd{2a}, \cmd{a + b}, \cmd{\textbackslash frac\{L\}\{2\}}. It drives the line and keeps following the parameter. A word that isn't a parameter is still just a label.
-\item \key{Loads}: type \cmd{F} as a force's or moment's magnitude, \cmd{q} at the ends of a distributed load. Results work too: \cmd{A\_y}.
-\item \key{Its label shows}: the formula or name, the value, or both ($F = \qty{10}{\kilo\newton}$).
-\item \key{Plots}: formulas can use the names, \cmd{A\_y x - q x\textasciicircum 2/2}, and so can the ends of pieces and axes: \cmd{a}, \cmd{a + b}.
-\item Drag a parameter's \key{slider} to check the figure moves as it should and doesn't flip.
-\item Export \key{TikZ}, with \key{Write values as \textbackslash val\{\dots\} in TikZ} on, into your homework's folder, and \cmd{\textbackslash input\{figs/beam\}} it.
-\end{enumerate}
-
-\begin{center}
-\resizebox{\linewidth}{!}{\input{../examples/beam/figs/beam}}\\[-1pt]
-{\footnotesize\color{gray} The example in \cmd{examples/beam}: $a$ and $b$ drive the lengths, $F$ and $q$ the loads.}
-\end{center}
-
-\section{Build, and change the data}
-\begin{itemize}
-\item \key{Build} as usual: \cmd{latexmk -pdf homework.tex}, or Build in VS Code. mechcalc runs first, then the figures are updated (with Node), then LaTeX.
-\item \key{Change a} \cmd{\textbackslash param} \key{and build again.} Every \cmd{\textbackslash val}, \cmd{\textbackslash sol} and figure follows. The first dimension keeps its drawn length, the largest force its arrow size.
-\item \key{By hand}: \cmd{python -m mechcalc homework.tex}. Add \cmd{--no-figures} to leave figures alone.
-\item It writes \cmd{homework.calc.tex} (read by the package) and \cmd{homework.params.json} (for Mech Sketch), only when something changed.
-\end{itemize}
-
-\section{When something is wrong}
-\begin{itemize}
-\item \key{\textcolor{mark}{??} in the PDF}: mechcalc hasn't run yet, or nothing works that name out. The log says which.
-\item \key{Errors name the line}: \cmd{homework.tex:42: the matrix is singular}, \cmd{G is neither a \textbackslash param \dots}, \cmd{can't read '\dots'}. If a line can't be read, write that one in \cmd{pycalc}.
-\item \key{The figure can't follow}: \cmd{figs/beam.tex: The dimension b can't be negative}. The figure is left as it was.
-\item \key{Figures don't change shape}: Node isn't installed. Labels written \cmd{\textbackslash val\{\dots\}} still follow.
-\end{itemize}
+\end{tcolorbox}\par
 
 \vfill
-{\footnotesize\color{gray}\raggedright mechcalc is in the \cmd{mechcalc} folder of\\
-\href{https://github.com/adibadi3366-arch/mechanics_sketcher}{github.com/adibadi3366-arch/mechanics\_sketcher}. Full reference: \cmd{mechcalc/README.md}.\par}
+{\scriptsize\color{ink2}mechcalc and Mech Sketch: \textbf{\color{ink}github.com/adibadi3366-arch/mechanics\_sketcher}, folder \code{mechcalc}; full reference in its \code{README.md}.\hfill Feedback: \textbf{\color{ink}bug.report@mech-sketch.org}}
 
-\end{multicols}
 \end{document}

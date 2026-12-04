@@ -7,3 +7,9 @@ examples/**/*.calc.tex
 examples/**/*.params.json
 examples/**/mechcalc.sty
 examples/**/*.pdf
+# Written by mechcalc and XeLaTeX when the guide is built
+guide/guide.calc.tex
+guide/guide.params.json
+guide/mechcalc.sty
+guide/*.xdv
+guide/*.listing
