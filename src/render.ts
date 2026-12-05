@@ -2,7 +2,7 @@
 // aids (point handles, constraint markers, previews) that never get exported.
 
 import {
-  type Sketch, type Id, type Constraint, type Curve, ORIGIN, entity, point, isDimension, arcRadius, controlPoints, fixedPoints, isFreeCurve,
+  type Sketch, type Id, type Constraint, type Curve, ORIGIN, entity, point, isDimension, arcRadius, controlPoints, fixedPoints, heldRefs, isFreeCurve,
 } from "./model";
 
 const pointXY = (sk: Sketch, id: Id): V => { const p = point(sk, id); return [p.x, p.y]; };
@@ -409,8 +409,10 @@ function drawHandles(s: Scene): string {
     }
   }
   const fixed = fixedPoints(s.sk);
+  // Projected points whose source is here too lie on it: only the source shows.
+  const held = heldRefs(s.sk);
   for (const e of s.sk.entities) {
-    if (e.type !== "point") continue;
+    if (e.type !== "point" || held.has(e.id)) continue;
     if (controls.has(e.id) && !shown(e.id)) continue;
     // Imported points are many and fixed: each shows only while it is pointed at or picked.
     if (e.locked && s.hover !== e.id && !s.selection.has(e.id) && !s.related.has(e.id)) continue;

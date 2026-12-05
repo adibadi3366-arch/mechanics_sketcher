@@ -247,6 +247,16 @@ The site's address now opens a home page; the app itself is at `app/`.
 
 ## In the beta (not released yet)
 
+### Every sketch at once
+
+**All**, at the left of the strip of sketch tabs, works on every sketch of the drawing together, as if it were one sketch; click it again to go back to one sketch at a time. It is remembered.
+
+- **Solved as one:** dimensions and constraints of every sketch show and act together. Drag anything, in any sketch, and whatever is tied to it follows, through other sketches too (drag an arm's tip and the frame's corner it hangs from can move).
+- **Drawing:** what you draw goes to the sketch whose tab is picked; click another tab to draw there. A line drawn from a point of a later sketch goes into that sketch.
+- **Across sketches:** a constraint, dimension or symbol between geometry of two sketches is put in the later one, which gets what it needs of the earlier one as a projection, made for it and removed when nothing needs it. So each sketch still works on its own, one at a time, and nothing moves when you switch.
+- **Moving geometry** under *Move to sketch* takes what is picked from any sketch; constraints that only concern it go along, and those that tie it to what stays are kept, through projections.
+- Projections lie on their sources and are not drawn. Every sketch shows, hidden ones too; each keeps its own line colour and thickness, and the side panel's sketch style is that of the sketch you draw in. Project is not needed. Two dimensions in different sketches cannot be held equal.
+
 ### Parameters, and mechcalc
 
 Named values, such as a, F or \alpha, that dimensions, loads and plots can be given as formulas of. Change a value and the drawing follows. With **mechcalc**, a small Python tool, the same values drive a LaTeX homework: its equations are solved, and its figures are brought up to date on every build. The plan is in `docs/parametric-plan.md`; mechcalc is in `mechcalc/`.

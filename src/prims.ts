@@ -7,7 +7,7 @@ import {
   type Arc, type Line, type Curve, type Sym, type Support, type Frame, type CenterMark, type Balloon,
   type Fill as FillSym, type Hatch, type Datum, type Note, type Load, type LineLoad, type Moment, type AnyLoad, type LoadKind, type Diagram, type Trace,
   type Etalon, type RightAngle, type Bezier, type FreeCurve, HATCH_GAP, PICTURE_OPACITY,
-  entity, point, arcRadius, arcAngles, isDimension, isNamed, isLengthDimension, unitScale, geometryBox, geometryExtent, measuredValue,
+  entity, point, arcRadius, arcAngles, isDimension, isNamed, isLengthDimension, unitScale, geometryBox, geometryExtent, measuredValue, heldRefs,
 } from "./model";
 export { measuredValue };
 import { elementPaths, elementReach } from "./element";
@@ -1438,6 +1438,11 @@ export function arrowLabelAt(sk: Sketch, e: Line | Arc, mm: number, always = fal
 export interface BuildOptions {
   /** Construction geometry and hidden dimensions: on for the editor, off for exports. */
   editor: boolean;
+  /**
+   * The line style of each sketch, by its id, when a sketch holds several,
+   * each thing tagged with the one it is in: every sketch is worked on at once.
+   */
+  styles?: Map<Id, { color?: string; weight?: number }>;
 }
 
 export function buildPrims(sk: Sketch, mm: number, opts: BuildOptions): Prim[] {
@@ -1455,8 +1460,10 @@ export function buildPrims(sk: Sketch, mm: number, opts: BuildOptions): Prim[] {
     else if (sym.type === "diagram") out.push(...diagramShade(sk, sym, mm));
     else if (sym.type === "trace") out.push(...traceShade(sk, sym, mm));
   }
+  // Projected geometry whose source is here too lies on it: only the source is drawn.
+  const held = heldRefs(sk);
   for (const e of sk.entities) {
-    if (e.type === "point") continue;
+    if (e.type === "point" || held.has(e.id)) continue;
     if (e.construction && !opts.editor) continue;
     const base: { ref: Id; layer: "geom"; stroke: StrokeStyle; width?: number; dash?: number[]; ink?: string } = { ref: e.id, layer: "geom", stroke: curveStroke(e) };
     if (e.weight !== undefined) base.width = e.weight * PT_MM;
@@ -1467,8 +1474,9 @@ export function buildPrims(sk: Sketch, mm: number, opts: BuildOptions): Prim[] {
     if (e.ref) base.ink = REF_INK;
     // A plain edge takes its sketch's colour and thickness, where it has none of its own.
     else if (base.stroke === "member") {
-      if (!e.color && sk.lineColor) base.ink = sk.lineColor;
-      if (e.weight === undefined && sk.lineWeight !== undefined) base.width = sk.lineWeight * PT_MM;
+      const style = opts.styles?.get((e as { sketch?: Id }).sketch ?? "") ?? { color: sk.lineColor, weight: sk.lineWeight };
+      if (!e.color && style.color) base.ink = style.color;
+      if (e.weight === undefined && style.weight !== undefined) base.width = style.weight * PT_MM;
     }
     const named = isNamed(e) ? e : null;
     const name = (): void => {

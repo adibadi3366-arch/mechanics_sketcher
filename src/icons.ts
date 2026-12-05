@@ -100,6 +100,8 @@ export const ICONS: Record<string, string> = {
   project: `<path d="M3 4.5h14" stroke-width="1.4"/><path d="M3 15.5h14" stroke-dasharray="2.2 2"/><path d="M10 6.5v6M7.6 10.4L10 12.8l2.4-2.4"/>`,
   // The sketch strip: an eye struck through, for a hidden sketch, and a page, for one that is in the figure.
   eyeoff: `<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/><path d="M3.5 16.5l13-13"/>`,
+  // Every sketch at once: three sheets, stacked.
+  layers: `<path d="M10 2.8l7.2 3.7L10 10.2 2.8 6.5z"/><path d="M2.8 10L10 13.7l7.2-3.7"/><path d="M2.8 13.5L10 17.2l7.2-3.7"/>`,
   page: `<path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5"/>`,
   pageoff: `<path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M12 2.5V6h3.5"/><path d="M3.5 16.5l13-13"/>`,
   // The Wiring workspace: a board with a bundle off it, a wire between two tags, a plug going into a socket,

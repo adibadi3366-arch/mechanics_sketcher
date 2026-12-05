@@ -49,6 +49,11 @@ export interface Line {
   ly?: number;
   /** Projected from an earlier sketch: it follows the entity with this id there, and cannot move on its own. */
   ref?: Id;
+  /**
+   * Projected on its own, while every sketch was worked on together, for a
+   * constraint or symbol that needs it here: removed once nothing uses it.
+   */
+  auto?: true;
 }
 export type ArrowEnds = "end" | "start" | "both";
 export type LineElement = "spring" | "damper" | "spiral";
@@ -85,6 +90,11 @@ export interface Circle {
   color?: string;
   /** Projected from an earlier sketch: it follows the entity with this id there, and cannot move on its own. */
   ref?: Id;
+  /**
+   * Projected on its own, while every sketch was worked on together, for a
+   * constraint or symbol that needs it here: removed once nothing uses it.
+   */
+  auto?: true;
   /** Imported from a drawing: its size is fixed, as its centre is. */
   locked?: true;
 }
@@ -117,6 +127,11 @@ export interface Arc {
   ly?: number;
   /** Projected from an earlier sketch: it follows the entity with this id there, and cannot move on its own. */
   ref?: Id;
+  /**
+   * Projected on its own, while every sketch was worked on together, for a
+   * constraint or symbol that needs it here: removed once nothing uses it.
+   */
+  auto?: true;
 }
 /**
  * A cubic Bézier curve from p1 to p2, pulled towards its two control points:
@@ -143,6 +158,11 @@ export interface Bezier {
   color?: string;
   /** Projected from an earlier sketch: it follows the entity with this id there, and cannot move on its own. */
   ref?: Id;
+  /**
+   * Projected on its own, while every sketch was worked on together, for a
+   * constraint or symbol that needs it here: removed once nothing uses it.
+   */
+  auto?: true;
   /** Arrowheads at its ends: p1 is the start, p2 the end. Unset: none. */
   arrow?: ArrowEnds;
   /** Never a machine element, and never named: these are here so curves can be asked alike. */
@@ -174,6 +194,11 @@ export interface Spline {
   color?: string;
   /** Projected from an earlier sketch: it follows the entity with this id there, and cannot move on its own. */
   ref?: Id;
+  /**
+   * Projected on its own, while every sketch was worked on together, for a
+   * constraint or symbol that needs it here: removed once nothing uses it.
+   */
+  auto?: true;
   /** Arrowheads at its ends: its first point is the start, its last the end. Unset: none. Never on a closed one. */
   arrow?: ArrowEnds;
   /** Never a machine element, and never named: these are here so curves can be asked alike. */
@@ -1031,14 +1056,38 @@ export function isFixed(sk: Sketch, pointId: Id): boolean {
   if (pointId === ORIGIN || sk.constraints.some((c) => c.type === "fixed" && c.p === pointId)) return true;
   // Projected from another sketch, it is where its source is; imported, it is where it was put.
   const e = sk.entities.find((x) => x.id === pointId);
-  return e?.type === "point" && (!!e.ref || !!e.locked);
+  return e?.type === "point" && ((!!e.ref && !heldBySource(sk, e)) || !!e.locked);
+}
+
+/**
+ * True when projected geometry has its source in the same sketch, as it does
+ * when all the sketches of a drawing are worked on together: it is then held
+ * to its source, not fixed where it was.
+ */
+export function heldBySource(sk: Sketch, e: Entity): boolean {
+  if (!e.ref) return false;
+  const src = sk.entities.find((x) => x.id === e.ref);
+  return !!src && src.type === e.type;
+}
+
+/**
+ * The projected geometry of a sketch that is held to its source in the same
+ * sketch, at once. It lies on its source, so it is neither drawn nor picked.
+ */
+export function heldRefs(sk: Sketch): Set<Id> {
+  const out = new Set<Id>();
+  if (!sk.entities.some((e) => e.ref)) return out;
+  const kinds = new Map(sk.entities.map((e) => [e.id, e.type]));
+  for (const e of sk.entities) if (e.ref && kinds.get(e.ref) === e.type) out.add(e.id);
+  return out;
 }
 
 /** Every point that cannot move, at once: for loops over many points, where asking isFixed of each would be slow. */
 export function fixedPoints(sk: Sketch): Set<Id> {
   const out = new Set<Id>([ORIGIN]);
   for (const c of sk.constraints) if (c.type === "fixed") out.add(c.p);
-  for (const e of sk.entities) if (e.type === "point" && (e.ref || e.locked)) out.add(e.id);
+  const held = heldRefs(sk);
+  for (const e of sk.entities) if (e.type === "point" && ((e.ref && !held.has(e.id)) || e.locked)) out.add(e.id);
   return out;
 }
 

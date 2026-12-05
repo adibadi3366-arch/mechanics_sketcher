@@ -754,6 +754,11 @@ input.tex-shown:not(:focus) {
 .sheet-btn:disabled { opacity: 0.25; cursor: default; }
 .sheet-add { display: flex; align-items: center; gap: 4px; flex: none; margin: 4px 0 4px 6px; padding: 0 10px; border: 1px dashed var(--rule); border-radius: 6px; background: none; color: var(--ink-2); font-size: 13px; }
 .sheet-add:hover { color: var(--ink); border-color: var(--ink-2); background: var(--board-hi); }
+/* Every sketch at once: a switch before the tabs. Then every tab is in, and the picked one is where new geometry goes. */
+.sheet-all { display: flex; align-items: center; gap: 4px; flex: none; margin: 4px 6px 4px 0; padding: 0 9px; border: 1px solid var(--rule); border-radius: 6px; background: none; color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.sheet-all:hover { color: var(--ink); border-color: var(--ink-2); background: var(--board-hi); }
+.sheet-all[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.sheets.together div.sheet:not(.on) { color: var(--ink); }
 
 /* Other sketches: thin grey lines under the one being worked on. The Project tool lights up what it can take. */
 .other { fill: none; stroke: #9aa59d; stroke-width: 1; pointer-events: none; }

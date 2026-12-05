@@ -3,7 +3,7 @@
 import { GcsWrapper, SolveStatus, DebugMode, Algorithm, type SketchPrimitive } from "@salusoft89/planegcs";
 import {
   type Sketch, type Id, type Constraint, type Entity, type Link, type HalfPair,
-  ORIGIN, entity, point, isFixed, fixedPoints, arcRadius, unitScale, isDimension, sameValueGroups, measuredValue,
+  ORIGIN, entity, point, isFixed, fixedPoints, heldRefs, arcRadius, unitScale, isDimension, sameValueGroups, measuredValue,
 } from "./model";
 import { type V, sub, dot, cross, norm, perp } from "./geom";
 
@@ -39,12 +39,14 @@ function geometryPrims(sk: Sketch): Prim[] {
   const out: Prim[] = [];
   const fixed = new Set<Id>([ORIGIN]);
   for (const c of sk.constraints) if (c.type === "fixed") fixed.add(c.p);
+  const held = heldRefs(sk);
 
   // planegcs needs every point pushed before the curves that use it.
   for (const e of sk.entities) {
     if (e.type === "point") {
-      // Projected from another sketch, a point is where its source is.
-      out.push({ id: e.id, type: "point", x: e.x, y: e.y, fixed: fixed.has(e.id) || !!e.ref || !!e.locked });
+      // Projected from another sketch, a point is where its source is: fixed, unless the
+      // source is in this sketch too (all the sketches worked on together), which holds it.
+      out.push({ id: e.id, type: "point", x: e.x, y: e.y, fixed: fixed.has(e.id) || (!!e.ref && !held.has(e.id)) || !!e.locked });
     }
   }
   for (const e of sk.entities) {
@@ -307,10 +309,21 @@ function constraintPrims(sk: Sketch, c: Constraint, params: FreeParam[], targets
   }
 }
 
-/** Projected circles keep the size of their source: nothing in this sketch can change it. */
+/**
+ * Projected circles keep the size of their source: nothing in this sketch can
+ * change it. Where the source is in the sketch too, as when every sketch is
+ * worked on together, projected geometry is held to it instead: a point on
+ * its source point, a circle at its source's size.
+ */
 function projectionLocks(sk: Sketch): Prim[] {
   const out: Prim[] = [];
-  for (const e of sk.entities) if (e.type === "circle" && (e.ref || e.locked)) out.push({ id: `${e.id}:ref`, type: "circle_radius", c_id: e.id, radius: e.r });
+  const held = heldRefs(sk);
+  for (const e of sk.entities) {
+    if (e.ref && held.has(e.id)) {
+      if (e.type === "point") out.push({ id: `${e.id}:ref`, type: "p2p_coincident", p1_id: e.id, p2_id: e.ref });
+      else if (e.type === "circle") out.push({ id: `${e.id}:ref`, type: "equal_radius_cc", c1_id: e.id, c2_id: e.ref });
+    } else if (e.type === "circle" && (e.ref || e.locked)) out.push({ id: `${e.id}:ref`, type: "circle_radius", c_id: e.id, radius: e.r });
+  }
   return out;
 }
 

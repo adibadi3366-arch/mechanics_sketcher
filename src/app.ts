@@ -7,7 +7,7 @@ import {
   type ArrowEnds, type Datum, type BalloonFrame, HATCH_GAP, PICTURE_OPACITY, type AnyLoad, type LoadKind, type Diagram, type Plot, isLoad, loadKind, geometryExtent,
   type LineElement, type ElementLook, type Entity, type FreeCurve, isFreeCurve, isNamed, arcAngles, newId, controlPoints, addBezier, addSpline,
   ORIGIN, emptySketch, entity, point, constraint, symbol, symbolRefs, points, curves, curvePoints,
-  constraintRefs, isDimension, isLengthDimension, unitScale, sameValueGroup, sameKind, fixedPoints, isLink, isFixed, arcRadius, addPoint, addLine, addCircle, addArc, addConstraint,
+  constraintRefs, isDimension, isLengthDimension, unitScale, sameValueGroup, sameKind, fixedPoints, heldRefs, isLink, isFixed, arcRadius, addPoint, addLine, addCircle, addArc, addConstraint,
   addSupport, addFrame, addSymbol, remove, serialize, deserialize, clone,
 } from "./model";
 import { SketchSolver, type Drag, type SolveResult, type Freedom } from "./solver";
@@ -35,7 +35,7 @@ import { showTexFields, texInline } from "./texfield";
 import { numberBox, showInBox } from "./slidernum";
 import { packDrawing, svgWithDrawing, texWithDrawing, readOpened, EMPTY_SVG } from "./embed";
 import { type ImportStyle, importSvg } from "./svgimport";
-import { type Drawing, type Part, splitDrawing, mergeDrawing, activePart, shareSettings, entityIndex, followSources, isOrphan, moveToPart } from "./parts";
+import { type Drawing, type Part, splitDrawing, mergeDrawing, activePart, shareSettings, entityIndex, followSources, isOrphan, moveToPart, settleTogether, moveTogether } from "./parts";
 import { BETA, EXPORT_WAIT_SECONDS, NEWS_ID, REPORT_EMAIL, SUPPORT_URL } from "./config";
 import { news } from "./news";
 import { type ReportKind, composeReport } from "./report";
@@ -326,6 +326,8 @@ const DIM_SCALE_MIN = 30, DIM_SCALE_MAX = 300;
 const LIVE_AUTOSAVE_KEY = "mech-sketch.autosave";
 /** The beta keeps its own: a sketch with something new in it would not open whole in the released app. */
 const AUTOSAVE_KEY = CIRCUIT_PAGE ? (BETA ? "mech-sketch-beta.wiring.autosave" : "mech-sketch.wiring.autosave") : BETA ? "mech-sketch-beta.autosave" : LIVE_AUTOSAVE_KEY;
+/** Set while every sketch is worked on at once, so the app opens that way again. */
+const TOGETHER_KEY = BETA ? "mech-sketch-beta.together" : "mech-sketch.together";
 /**
  * Screen pixels per annotation mm while editing. Text, arrowheads and symbols
  * keep this size however far the view is zoomed, as in a CAD sketcher.
@@ -433,6 +435,12 @@ export class App {
   private lastTabClick: { id: Id; time: number } | null = null;
   /** A sketch's name is being typed on its tab: the strip is not redrawn under it. */
   private renaming = false;
+  /**
+   * Every sketch is worked on at once: `sk` is the whole drawing, tagged as
+   * the file is, solved as one, and `drawing.active` is where what is drawn
+   * goes. Put back into single sketches after each change.
+   */
+  private together = false;
 
   private prims: Prim[] = [];
   private glyphs: Glyph[] = [];
@@ -695,11 +703,19 @@ export class App {
 
   /** The whole drawing as one sketch: what is saved, undone and redone. */
   private whole(): Sketch {
+    if (this.together) {
+      this.syncParts();
+      return mergeDrawing(this.drawing, activePart(this.drawing).sk);
+    }
     return mergeDrawing(this.drawing, this.sk);
   }
 
   /** The sketches that are in the exported figure, as one sketch. */
   private figureSketch(): Sketch {
+    if (this.together) {
+      this.syncParts();
+      return mergeDrawing(this.drawing, activePart(this.drawing).sk, true);
+    }
     return mergeDrawing(this.drawing, this.sk, true);
   }
 
@@ -708,10 +724,101 @@ export class App {
     useParams(all.params);
     this.drawing = splitDrawing(all);
     this.sk = activePart(this.drawing).sk;
+    if (this.together) this.sk = this.joinParts();
   }
 
-  /** The other sketches, as they are now. */
+  /**
+   * Every sketch at once, as one sketch tagged as the file is: what is worked
+   * on while all of them are. Its line style is that of the sketch new
+   * geometry goes to; each of the others keeps its own.
+   */
+  private joinParts(): Sketch {
+    const target = activePart(this.drawing).sk;
+    const all = mergeDrawing(this.drawing, target);
+    if (target.lineColor) all.lineColor = target.lineColor;
+    if (target.lineWeight !== undefined) all.lineWeight = target.lineWeight;
+    return all;
+  }
+
+  /** With every sketch at once: each sketch, from the drawing worked on as one. */
+  private syncParts(): void {
+    const split = splitDrawing(this.sk);
+    for (const p of this.drawing.parts) {
+      const q = split.parts.find((x) => x.info.id === p.info.id);
+      if (!q) continue;
+      const style = p.info.id === this.drawing.active ? this.sk : p.sk;
+      if (style.lineColor) q.sk.lineColor = style.lineColor;
+      else delete q.sk.lineColor;
+      if (style.lineWeight !== undefined) q.sk.lineWeight = style.lineWeight;
+      else delete q.sk.lineWeight;
+      p.sk = q.sk;
+    }
+  }
+
+  /** The line style of each sketch, by its id, for drawing them all at once. */
+  private sketchStyles(): Map<Id, { color?: string; weight?: number }> {
+    return new Map(this.drawing.parts.map((p) => {
+      const sk = p.info.id === this.drawing.active ? this.sk : p.sk;
+      return [p.info.id, { color: sk.lineColor, weight: sk.lineWeight }];
+    }));
+  }
+
+  /**
+   * Works on every sketch at once, or on one at a time again. Together, the
+   * drawing is one sketch, solved as one, and what is drawn goes to the
+   * sketch whose tab is picked. Apart, that sketch is the one worked on.
+   */
+  private setTogether(on: boolean): void {
+    if (on === this.together) return;
+    this.closeEditor();
+    this.pending = null;
+    this.drag = null;
+    this.hover = null;
+    this.projectHover = null;
+    if (this.tool === "project") this.setTool("select");
+    if (on) {
+      activePart(this.drawing).sk = this.sk;
+      this.together = true;
+      this.sk = this.joinParts();
+    } else {
+      this.syncParts();
+      this.together = false;
+      this.sk = activePart(this.drawing).sk;
+      // What was picked in other sketches is not in this one.
+      this.pruneSelection();
+    }
+    try {
+      if (on) localStorage.setItem(TOGETHER_KEY, "1");
+      else localStorage.removeItem(TOGETHER_KEY);
+    } catch {
+      // Storage can be unavailable.
+    }
+    this.solve();
+    this.freedomStale = true;
+    this.touch();
+    if (on) this.showTip("together");
+  }
+
+  /** With every sketch at once: new geometry goes to this sketch from now on, and its line style is the one edited. */
+  private retarget(id: Id): void {
+    const now = activePart(this.drawing);
+    const next = this.drawing.parts.find((p) => p.info.id === id);
+    if (!next || next === now) return;
+    for (const [from, to] of [[this.sk, now.sk], [next.sk, this.sk]]) {
+      if (from.lineColor) to.lineColor = from.lineColor;
+      else delete to.lineColor;
+      if (from.lineWeight !== undefined) to.lineWeight = from.lineWeight;
+      else delete to.lineWeight;
+    }
+    this.drawing.active = id;
+    this.sk.active = id;
+    this.autosave();
+    this.touch();
+  }
+
+  /** The other sketches, as they are now. With every sketch at once there are none: all are in the one worked on. */
   private otherParts(): Part[] {
+    if (this.together) return [];
     return this.drawing.parts.filter((p) => p.info.id !== this.drawing.active);
   }
 
@@ -740,12 +847,18 @@ export class App {
   /** Records the current sketch as an undo step and saves it. */
   private commit(): void {
     this.freedomStale = true;
+    // Worked on at once, what was made goes back into single sketches, as the file keeps them.
+    if (this.together) {
+      const r = settleTogether(this.sk, this.drawing.parts.map((p) => p.info.id), this.drawing.active);
+      if (r.dropped) this.toast(`Dimensions in two sketches cannot be held equal: ${r.dropped === 1 ? "one pair is" : `${r.dropped} pairs are`} no longer equal.`);
+      this.pruneSelection();
+    }
     // The scale belongs to the drawing: the first length dimension in any sketch sets it.
     const all = this.whole();
     settleLengthScale(all);
     if (all.lengthScale === undefined) delete this.sk.lengthScale;
     else this.sk.lengthScale = all.lengthScale;
-    this.followDownstream();
+    if (!this.together) this.followDownstream();
     this.history.commit(this.whole());
     this.autosave();
     this.touch();
@@ -763,7 +876,10 @@ export class App {
     try {
       // The beta starts out from the sketch the released app was left with, and goes its own way from there.
       const saved = localStorage.getItem(AUTOSAVE_KEY) ?? (BETA && !CIRCUIT_PAGE ? localStorage.getItem(LIVE_AUTOSAVE_KEY) : null);
+      // Left with every sketch at once, it opens that way.
+      if (!CIRCUIT_PAGE && localStorage.getItem(TOGETHER_KEY)) this.together = true;
       if (saved) this.loadDrawing(deserialize(saved));
+      else if (this.together) this.sk = this.joinParts();
       this.exportName = localStorage.getItem(EXPORT_NAME_KEY) || this.exportName;
       this.sketchName = localStorage.getItem(SKETCH_NAME_KEY) || this.sketchName;
       const scale = Number(localStorage.getItem(EDIT_SCALE_KEY));
@@ -830,7 +946,7 @@ export class App {
     if (this.tab === "circuit") return this.drawCircuit();
     this.fig = this.preview ? fitFigure(this.figureSketch()) : null;
     const mm = this.mm();
-    this.prims = this.fig ? this.fig.prims : buildPrims(this.sk, mm, { editor: !this.preview });
+    this.prims = this.fig ? this.fig.prims : buildPrims(this.sk, mm, { editor: !this.preview, ...(this.together ? { styles: this.sketchStyles() } : {}) });
     this.glyphs = this.preview ? [] : layoutGlyphs(this.sk, this.view, this.glyphFilter(), (id) => this.labelEnd(id, mm));
 
     const related = new Set<Id>();
@@ -1321,7 +1437,9 @@ export class App {
 
     // A Bézier curve's control points can be picked while they show: while it, or one of them, is selected.
     const controls = controlPoints(this.sk);
+    const held = heldRefs(this.sk);
     for (const p of points(this.sk)) {
+      if (held.has(p.id)) continue;
       const bz = controls.get(p.id);
       if (bz && !this.selection.has(bz.id) && !this.selection.has(bz.c1) && !this.selection.has(bz.c2)) continue;
       const d = dist(toScreen(this.view, [p.x, p.y]), sp);
@@ -1465,9 +1583,10 @@ export class App {
     let bestD = POINT_TOL;
     let hitPoint: Point | null = null;
     const controls = controlPoints(this.sk);
+    const held = heldRefs(this.sk);
     for (const p of points(this.sk)) {
       // A Bézier curve's control points are its own: nothing else snaps to them.
-      if (controls.has(p.id)) continue;
+      if (controls.has(p.id) || held.has(p.id)) continue;
       const d = dist(toScreen(this.view, [p.x, p.y]), sp);
       if (d < bestD) { bestD = d; hitPoint = p; }
     }
@@ -1477,6 +1596,7 @@ export class App {
     let bestCurve: Snap | null = null;
     let bestCurveD = tol;
     for (const e of curves(this.sk)) {
+      if (held.has(e.id)) continue;
       if (e.type === "line") {
         const a = point(this.sk, e.p1), b = point(this.sk, e.p2);
         const A: V = [a.x, a.y], B: V = [b.x, b.y];
@@ -1745,6 +1865,9 @@ export class App {
   }
 
   private setTool(t: Tool): void {
+    if (t === "project" && this.together) {
+      return this.toast("With every sketch at once there is nothing to project: draw, constrain and dimension across sketches as you like, and what one sketch needs of an earlier one is projected for it.");
+    }
     if (t === "project" && this.drawing.parts[0].info.id === this.drawing.active) {
       this.showTip("project");
       return this.toast(this.drawing.parts.length > 1
@@ -1993,6 +2116,7 @@ export class App {
 
   /** The sketches not being worked on, as thin lines: no dimensions, constraints or symbols. Those the Project tool can take from light up under the pointer. */
   private otherSketches(): string {
+    if (this.together) return "";
     const parts = this.drawing.parts;
     const here = parts.findIndex((p) => p.info.id === this.drawing.active);
     let out = "";
@@ -2109,6 +2233,10 @@ export class App {
 
   /** The name of the sketch an entity was projected from, if it is still there. */
   private sourceName(ref: Id): string | null {
+    if (this.together) {
+      const tag = (entity(this.sk, ref) as { sketch?: Id } | undefined)?.sketch;
+      return this.drawing.parts.find((p) => p.info.id === tag)?.info.name ?? null;
+    }
     const part = this.otherParts().find((p) => p.sk.entities.some((e) => e.id === ref));
     return part ? part.info.name : null;
   }
@@ -2134,11 +2262,17 @@ export class App {
     if (this.renaming) return;
     const strip = $("#sheets");
     const one = this.drawing.parts.length === 1;
-    strip.innerHTML = this.drawing.parts.map((p) => {
+    const all = this.together;
+    strip.classList.toggle("together", all);
+    strip.innerHTML = (one && !all ? "" : `<button type="button" class="sheet-all" data-sheet="all" aria-pressed="${all}" title="${all
+      ? "Every sketch is worked on at once, solved as one. Back to one sketch at a time"
+      : "Work on every sketch at once: draw, constrain and dimension across them, solved as one"}">${icon("layers", 15)}<span>All</span></button>`) +
+      this.drawing.parts.map((p) => {
       const on = p.info.id === this.drawing.active;
-      return `<div class="sheet${on ? " on" : ""}${p.info.hidden && !on ? " gone" : ""}${p.info.out ? " out" : ""}" data-part="${p.info.id}">` +
-        `<button type="button" class="sheet-name" role="tab" aria-selected="${on}" data-sheet="open" title="${on ? "Double-click to rename" : "Work on this sketch"}">${(on ? this.sk : p.sk).lineColor ? `<span class="sheet-dot" style="background:${(on ? this.sk : p.sk).lineColor}"></span>` : ""}${esc(p.info.name)}</button>` +
-        `<button type="button" class="sheet-btn" data-sheet="hide" aria-pressed="${!!p.info.hidden}"${on ? " disabled" : ""} title="${on ? "The sketch being worked on is always shown" : p.info.hidden ? "Hidden while you work on another sketch: show it" : "Hide it while you work on another sketch"}">${icon(p.info.hidden && !on ? "eyeoff" : "eye", 15)}</button>` +
+      const hidden = !!p.info.hidden && !on && !all;
+      return `<div class="sheet${on ? " on" : ""}${hidden ? " gone" : ""}${p.info.out ? " out" : ""}" data-part="${p.info.id}">` +
+        `<button type="button" class="sheet-name" role="tab" aria-selected="${on}" data-sheet="open" title="${on ? (all ? "New geometry goes to this sketch. Double-click to rename" : "Double-click to rename") : all ? "Draw in this sketch from now on" : "Work on this sketch"}">${(on ? this.sk : p.sk).lineColor ? `<span class="sheet-dot" style="background:${(on ? this.sk : p.sk).lineColor}"></span>` : ""}${esc(p.info.name)}</button>` +
+        `<button type="button" class="sheet-btn" data-sheet="hide" aria-pressed="${!!p.info.hidden}"${on || all ? " disabled" : ""} title="${all ? "Every sketch shows while all are worked on at once" : on ? "The sketch being worked on is always shown" : p.info.hidden ? "Hidden while you work on another sketch: show it" : "Hide it while you work on another sketch"}">${icon(hidden ? "eyeoff" : "eye", 15)}</button>` +
         `<button type="button" class="sheet-btn" data-sheet="out" aria-pressed="${!p.info.out}" title="${p.info.out ? "Left out of the exported figure: put it in" : "In the exported figure: leave it out"}">${icon(p.info.out ? "pageoff" : "page", 15)}</button>` +
         (on && !one ? `<button type="button" class="sheet-btn" data-sheet="delete" title="Delete this sketch">${icon("close", 13)}</button>` : "") +
         `</div>`;
@@ -2148,6 +2282,7 @@ export class App {
 
   /** Works on another sketch: this one goes to thin lines, that one comes up with everything in it. */
   private openSketch(id: Id): void {
+    if (this.together) return this.retarget(id);
     if (id === this.drawing.active) return;
     const next = this.drawing.parts.find((p) => p.info.id === id);
     if (!next) return;
@@ -2179,7 +2314,8 @@ export class App {
 
   /** Makes a new, empty sketch after the others and works on it. Named "Sketch n" unless it is given a name. */
   private makeSketch(name?: string): void {
-    activePart(this.drawing).sk = this.sk;
+    if (this.together) this.syncParts();
+    else activePart(this.drawing).sk = this.sk;
     const taken = new Set(this.drawing.parts.map((p) => p.info.name));
     let n = this.drawing.parts.length + 1;
     while (taken.has(`Sketch ${n}`)) n++;
@@ -2188,7 +2324,12 @@ export class App {
     const info = { id: newId(this.sk, "sketch"), name: name ?? `Sketch ${n}` };
     sk.nextId = this.sk.nextId;
     this.drawing.parts.push({ info, sk });
-    this.openSketch(info.id);
+    if (!this.together) return this.openSketch(info.id);
+    // Every sketch at once: the new one is in, and what is drawn goes to it.
+    this.drawing.active = info.id;
+    this.sk = this.joinParts();
+    this.solve();
+    this.touch();
   }
 
   /**
@@ -2292,6 +2433,16 @@ export class App {
     const i = parts.findIndex((p) => p.info.id === this.drawing.active);
     const gone = parts[i];
     const next = parts[i + 1] ?? parts[i - 1];
+    if (this.together) {
+      this.syncParts();
+      this.drawing.parts = parts.filter((p) => p !== gone);
+      this.drawing.active = next.info.id;
+      this.sk = this.joinParts();
+      this.pruneSelection();
+      this.solve();
+      this.commit();
+      return this.toast(`${gone.info.name} is deleted. Undo brings it back.`);
+    }
     this.openSketch(next.info.id);
     this.drawing.parts = parts.filter((p) => p !== gone);
     this.commit();
@@ -2300,6 +2451,12 @@ export class App {
 
   /** The choice of another sketch to move the selection to, when the drawing has room for one. */
   private moveField(): string {
+    if (this.together) {
+      return `<label class="field move-field"><span>Move to sketch</span><select data-field="move-to"><option value="">Choose a sketch…</option>` +
+        this.drawing.parts.map((p) => `<option value="${p.info.id}">${esc(p.info.name)}</option>`).join("") +
+        `<option value="new">A new sketch</option></select>` +
+        `<small>The selection goes there with its constraints, dimensions and symbols. What ties it to the sketches it leaves stays, through projections.</small></label>`;
+    }
     const others = this.drawing.parts.filter((p) => p.info.id !== this.drawing.active);
     return `<label class="field move-field"><span>Move to sketch</span><select data-field="move-to"><option value="">Choose a sketch…</option>` +
       others.map((p) => `<option value="${p.info.id}">${esc(p.info.name)}</option>`).join("") +
@@ -2311,6 +2468,7 @@ export class App {
   private moveSelectionTo(to: Id | "new"): void {
     const ids = [...this.selection];
     if (!ids.length) return;
+    if (this.together) return this.moveTogetherTo(ids, to);
     let id = to;
     let made: Part | null = null;
     if (to === "new") {
@@ -2341,6 +2499,24 @@ export class App {
       report.dropped ? `${report.dropped} ${report.dropped === 1 ? "constraint" : "constraints"} tying it to this sketch dropped` : "",
     ].filter(Boolean);
     this.toast(`Moved ${what} to ${target.info.name}${notes.length ? `. ${notes.join("; ")}` : ""}.`);
+  }
+
+  /** With every sketch at once: moves what is picked, from whatever sketches it is in, to one sketch. */
+  private moveTogetherTo(ids: Id[], to: Id | "new"): void {
+    let id = to;
+    if (to === "new") {
+      const keep = this.drawing.active;
+      this.makeSketch();
+      id = this.drawing.active;
+      this.retarget(keep);
+    }
+    const target = this.drawing.parts.find((p) => p.info.id === id);
+    const report = target && moveTogether(this.sk, this.drawing.parts.map((p) => p.info.id), ids, id);
+    if (!target || !report) return this.toast("Nothing selected can move: projected geometry belongs to the sketch it comes from.");
+    this.commit();
+    const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
+    const what = [count(report.curves, "curve", "curves"), count(report.points, "point", "points"), count(report.symbols, "symbol", "symbols")].filter(Boolean).join(", ");
+    this.toast(what ? `Moved ${what} to ${target.info.name}.` : `All of it is in ${target.info.name} already.`);
   }
 
   /** Renames a sketch, in place on its tab. */
@@ -2387,6 +2563,7 @@ export class App {
     const part = this.drawing.parts.find((p) => p.info.id === id);
     switch (btn.dataset.sheet) {
       case "add": return this.addSketch();
+      case "all": return this.setTogether(!this.together);
       case "open": {
         if (!id) return;
         // A second click soon after the first, on a tab that the first one opened, renames it as a double-click does.
@@ -2400,7 +2577,7 @@ export class App {
       }
       case "delete": return this.deleteSketch();
       case "hide":
-        if (!part || part.info.id === this.drawing.active) return;
+        if (!part || part.info.id === this.drawing.active || this.together) return;
         if (part.info.hidden) delete part.info.hidden;
         else part.info.hidden = true;
         this.projectHover = null;
@@ -2940,7 +3117,8 @@ export class App {
       // Axes move freely; dropped on a joint they pin to it.
       const pos = add(d.origin, sub(m, d.startModel));
       const screenPos = toScreen(this.view, pos);
-      const near = points(this.sk).find((p) => dist(toScreen(this.view, [p.x, p.y]), screenPos) < POINT_TOL);
+      const held = heldRefs(this.sk);
+      const near = points(this.sk).find((p) => !held.has(p.id) && dist(toScreen(this.view, [p.x, p.y]), screenPos) < POINT_TOL);
       if (near && !this.altKey) {
         s.at = near.id;
         s.x = near.x;
@@ -3878,7 +4056,7 @@ export class App {
     // A note is a line of text, typed from where it starts; everything else is short and centred.
     this.dimEditor.classList.toggle("wide", t.kind === "note");
     // The prims on hand may predate the thing being edited (an arrow just drawn).
-    this.prims = buildPrims(this.sk, this.mm(), { editor: !this.preview });
+    this.prims = buildPrims(this.sk, this.mm(), { editor: !this.preview, ...(this.together ? { styles: this.sketchStyles() } : {}) });
     this.placeEditor();
     // Focus once the click that opened it has run its course; otherwise the
     // browser's own handling of that click takes the focus or the selection back.
@@ -4151,6 +4329,9 @@ export class App {
   private equalDimensions(dims: Dimension[]): void {
     if (dims.length < 2) return;
     if (!dims.every((d) => sameKind(d, dims[0]))) return this.toast("Only lengths can be equal to lengths, and angles to angles.");
+    if (this.together && new Set(dims.map((d) => (d as { sketch?: Id }).sketch)).size > 1) {
+      return this.toast("Dimensions in two sketches cannot be held equal, as each sketch is solved on its own too. Move them into one sketch first.");
+    }
     const original = clone(this.sk);
     const fixed = dims.find((d) => d.driven);
     const lead = fixed ?? dims.find((d) => !d.measure);
@@ -5210,7 +5391,7 @@ export class App {
       // Projected from another sketch: where it comes from, and the way to make it this sketch's own.
       const projected = [...pts, ...lines, ...rounds].filter((e) => e.ref);
       if (projected.length) {
-        const index = entityIndex(this.drawing, this.sk);
+        const index = this.together ? new Map(this.sk.entities.map((e) => [e.id, e])) : entityIndex(this.drawing, this.sk);
         const lost = projected.some((e) => isOrphan(index, e));
         const from = [...new Set(projected.map((e) => this.sourceName(e.ref!)).filter((n): n is string => !!n))];
         html += `<p class="muted note-block ref-note">${lost
@@ -5731,7 +5912,11 @@ export class App {
     const swatch = (c: string, label: string) =>
       `<button type="button" class="swatch" data-skcolor="${c || "none"}" aria-pressed="${now === c}" aria-label="${label}" title="${label}" style="background:${c || "#17201b"}"></button>`;
     const weight = this.sk.lineWeight ?? Number((PAPER.member / PT_MM).toFixed(2));
-    return `<label class="field sketch-name-field"><span>Name of this sketch</span><input data-field="sketch-name" type="text" spellcheck="false" value="${name}"><small>Shown on its tab at the bottom. Double-clicking the tab renames it too.</small></label>` +
+    const label = this.together ? "Sketch you draw in" : "Name of this sketch";
+    const help = this.together
+      ? "Every sketch is worked on at once; what you draw goes to this one. Click another tab to draw there. Its name is on its tab, and double-clicking the tab renames it too."
+      : "Shown on its tab at the bottom. Double-clicking the tab renames it too.";
+    return `<label class="field sketch-name-field"><span>${label}</span><input data-field="sketch-name" type="text" spellcheck="false" value="${name}"><small>${help}</small></label>` +
       `<details class="sketch-style"${this.sk.lineColor || this.sk.lineWeight !== undefined ? " open" : ""}><summary>Lines of ${name}</summary>` +
       `<div class="field"><span id="skcolour-label">Colour</span><div class="swatches" role="group" aria-labelledby="skcolour-label">` +
       swatch("", "Black") + CURVE_COLORS.map((c) => swatch(c, `Colour ${c}`)).join("") +
@@ -6083,6 +6268,7 @@ export class App {
 
   /** Every sketch of the drawing as it is now, in order. */
   private allSketches(): Sketch[] {
+    if (this.together) return [this.sk];
     return this.drawing.parts.map((p) => (p.info.id === this.drawing.active ? this.sk : p.sk));
   }
 
